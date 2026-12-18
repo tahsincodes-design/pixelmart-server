@@ -1,0 +1,35 @@
+export type ErrorCode =
+  | 'VALIDATION_ERROR'
+  | 'INVALID_INPUT'
+  | 'UNAUTHENTICATED'
+  | 'FORBIDDEN'
+  | 'ACCOUNT_BLOCKED'
+  | 'NOT_FOUND'
+  | 'CONFLICT'
+  | 'RATE_LIMITED'
+  | 'INTERNAL_ERROR'
+  | 'SERVICE_UNAVAILABLE';
+
+export interface ErrorDetail {
+  field: string;
+  message: string;
+}
+
+/**
+ * Operational error carrying an HTTP status, a stable machine-readable code
+ * and a message that is safe to return to clients.
+ */
+export class AppError extends Error {
+  readonly statusCode: number;
+  readonly code: ErrorCode;
+  readonly details?: ErrorDetail[];
+  readonly isOperational = true;
+
+  constructor(statusCode: number, code: ErrorCode, message: string, details?: ErrorDetail[]) {
+    super(message);
+    this.name = 'AppError';
+    this.statusCode = statusCode;
+    this.code = code;
+    this.details = details;
+  }
+}

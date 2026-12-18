@@ -1,0 +1,38 @@
+import express, { type Express } from 'express';
+import helmet from 'helmet';
+import { env } from './config/env.js';
+import { createCorsMiddleware } from './middleware/cors.js';
+import { errorHandler } from './middleware/error-handler.js';
+import { notFoundHandler } from './middleware/not-found.js';
+import { requestContext } from './middleware/request-context.js';
+import { apiV1Router } from './routes/index.js';
+
+/** Express app assembly. Middleware order follows docs/architecture.md §6.2. */
+export function createApp(): Express {
+  const app = express();
+
+  app.disable('x-powered-by');
+  app.set('trust proxy', env.trustProxyHops > 0 ? env.trustProxyHops : false);
+
+  // Request context and security headers.
+  app.use(requestContext);
+  app.use(helmet());
+
+  // CORS stays disabled in the default same-origin topology.
+  const corsMiddleware = createCorsMiddleware(env.trustedOrigins);
+  if (corsMiddleware !== null) {
+    app.use(corsMiddleware);
+  }
+
+  // Body parsing with a bounded payload size.
+  app.use(express.json({ limit: '1mb' }));
+
+  // Versioned API routes.
+  app.use('/api/v1', apiV1Router);
+
+  // Unmatched routes and centralized error handling.
+  app.use(notFoundHandler);
+  app.use(errorHandler);
+
+  return app;
+}
