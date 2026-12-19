@@ -33,7 +33,7 @@ Copy `.env.example` to `.env` and adjust values. Configuration is validated with
 | `COOKIE_DOMAIN` | No | — | Set only for an approved same-site subdomain deployment |
 | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | No | — | Optional; both must be configured to enable Google OAuth |
 
-Auth routes are served at `/api/auth/*`. Email/password registration enforces 8–128 character passwords; role and account governance fields are server-managed. Email verification and password recovery routes are disabled. The JWT plugin publishes keys at `/api/auth/jwks` and issues session-bound tokens at `GET /api/auth/token`.
+Auth routes are served at `/api/auth/*`. Email/password registration enforces 6–128 character passwords containing at least one uppercase and one lowercase letter; role and account governance fields are server-managed. Email verification and password recovery routes are disabled. The JWT plugin publishes keys at `/api/auth/jwks` and issues session-bound tokens at `GET /api/auth/token`.
 
 ### Admin bootstrap
 
@@ -41,7 +41,8 @@ There is no public Admin registration or role-escalation endpoint. To promote an
 existing account, set `ADMIN_BOOTSTRAP_EMAIL` and `ADMIN_BOOTSTRAP_REASON`, then
 run `npm run admin:bootstrap`. To create the initial account, also provide
 `ADMIN_BOOTSTRAP_NAME` and `ADMIN_BOOTSTRAP_PASSWORD` through a secure environment
-or secret manager; passwords must be 8–128 characters. Do not put production
+or secret manager; passwords must be 6–128 characters and contain uppercase and
+lowercase letters. Do not put production
 credentials in shell history or commit them. The command is repeatable: an
 already-active Admin is left unchanged, while blocked or deleted accounts are
 refused. It logs only the account id and outcome.

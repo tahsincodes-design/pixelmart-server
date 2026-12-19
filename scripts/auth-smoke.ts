@@ -80,16 +80,22 @@ try {
 
   const shortPassword = await request('/sign-up/email', {
     method: 'POST',
-    body: JSON.stringify({ name: 'Smoke User', email: 'short@pixelmart.test', password: 'short7' }),
+    body: JSON.stringify({ name: 'Smoke User', email: 'short@pixelmart.test', password: 'abcDe' }),
   });
-  assert.ok(shortPassword.status >= 400, 'Passwords shorter than 8 characters must be rejected.');
+  assert.ok(shortPassword.status >= 400, 'Passwords shorter than 6 characters must be rejected.');
+
+  const missingUppercase = await request('/sign-up/email', {
+    method: 'POST',
+    body: JSON.stringify({ name: 'Smoke User', email: 'weak@pixelmart.test', password: 'abcdef' }),
+  });
+  assert.ok(missingUppercase.status >= 400, 'Passwords without an uppercase letter must be rejected.');
 
   const longPassword = await request('/sign-up/email', {
     method: 'POST',
     body: JSON.stringify({
       name: 'Smoke User',
       email: 'long@pixelmart.test',
-      password: 'x'.repeat(129),
+      password: `A${'x'.repeat(127)}a`,
     }),
   });
   assert.ok(longPassword.status >= 400, 'Passwords longer than 128 characters must be rejected.');
@@ -99,7 +105,7 @@ try {
     body: JSON.stringify({
       name: 'Smoke User',
       email: 'privilege@pixelmart.test',
-      password: 'valid-smoke-password',
+      password: 'Valid-smoke-password',
       role: 'admin',
       blocked: true,
       accountStatus: 'active',
@@ -112,7 +118,7 @@ try {
     body: JSON.stringify({
       name: 'Smoke User',
       email: 'smoke@pixelmart.test',
-      password: 'abcdefgh',
+      password: 'Abcdef',
       image: 'https://pixelmart.test/avatar.png',
     }),
   });
@@ -138,14 +144,14 @@ try {
     body: JSON.stringify({
       name: 'Max Password',
       email: 'max-password@pixelmart.test',
-      password: 'x'.repeat(128),
+      password: `A${'x'.repeat(126)}a`,
     }),
   });
   assert.equal(maximumPassword.status, 200);
 
   const login = await request('/sign-in/email', {
     method: 'POST',
-    body: JSON.stringify({ email: 'smoke@pixelmart.test', password: 'abcdefgh' }),
+    body: JSON.stringify({ email: 'smoke@pixelmart.test', password: 'Abcdef' }),
   });
   assert.equal(login.status, 200);
   const sessionCookie = getSessionCookie(login);

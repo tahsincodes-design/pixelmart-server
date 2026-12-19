@@ -35,6 +35,19 @@ const authClientDataGuard = createAuthMiddleware(async (context) => {
   const body: unknown = context.body;
   if (body === null || typeof body !== 'object' || Array.isArray(body)) return;
 
+  if (context.path === '/sign-up/email') {
+    const password: unknown = Reflect.get(body, 'password');
+    if (
+      typeof password === 'string' &&
+      (!/[a-z]/.test(password) || !/[A-Z]/.test(password))
+    ) {
+      throw APIError.from('BAD_REQUEST', {
+        code: 'VALIDATION_ERROR',
+        message: 'Password must include uppercase and lowercase letters.',
+      });
+    }
+  }
+
   const suppliedFields = CLIENT_MANAGED_FIELDS.filter((field) =>
     Object.hasOwn(body, field),
   );
@@ -120,7 +133,7 @@ export function createAuth(database: AuthDatabaseAdapter) {
     emailAndPassword: {
       enabled: true,
       requireEmailVerification: false,
-      minPasswordLength: 8,
+      minPasswordLength: 6,
       maxPasswordLength: 128,
     },
     ...(googleEnabled

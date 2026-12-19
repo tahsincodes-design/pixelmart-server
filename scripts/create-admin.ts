@@ -15,7 +15,13 @@ class BootstrapError extends Error {}
 const credentialsSchema = z.object({
   email: z.string().trim().email().max(320),
   name: z.string().trim().min(1).max(100).optional(),
-  password: z.string().min(8).max(128).optional(),
+  password: z
+    .string()
+    .min(6)
+    .max(128)
+    .regex(/[a-z]/, 'must include a lowercase letter')
+    .regex(/[A-Z]/, 'must include an uppercase letter')
+    .optional(),
   reason: z.string().trim().min(1).max(500),
 });
 
