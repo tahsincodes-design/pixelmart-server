@@ -5,6 +5,7 @@ import { createCorsMiddleware } from './middleware/cors.js';
 import { errorHandler } from './middleware/error-handler.js';
 import { notFoundHandler } from './middleware/not-found.js';
 import { requestContext } from './middleware/request-context.js';
+import { readinessRouter } from './modules/health/health.routes.js';
 import { apiV1Router } from './routes/index.js';
 
 /** Express app assembly. Middleware order follows docs/architecture.md §6.2. */
@@ -26,6 +27,9 @@ export function createApp(): Express {
 
   // Body parsing with a bounded payload size.
   app.use(express.json({ limit: '1mb' }));
+
+  // Operational readiness probe (MongoDB ping), outside the versioned API.
+  app.use('/readyz', readinessRouter);
 
   // Versioned API routes.
   app.use('/api/v1', apiV1Router);
