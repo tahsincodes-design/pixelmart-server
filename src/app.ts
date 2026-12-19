@@ -1,3 +1,4 @@
+import { toNodeHandler } from 'better-auth/node';
 import express, { type Express } from 'express';
 import helmet from 'helmet';
 import { env } from './config/env.js';
@@ -5,6 +6,7 @@ import { createCorsMiddleware } from './middleware/cors.js';
 import { errorHandler } from './middleware/error-handler.js';
 import { notFoundHandler } from './middleware/not-found.js';
 import { requestContext } from './middleware/request-context.js';
+import { authNoStore, authPathGuard, getAuth } from './modules/auth/auth.js';
 import { readinessRouter } from './modules/health/health.routes.js';
 import { apiV1Router } from './routes/index.js';
 
@@ -24,6 +26,9 @@ export function createApp(): Express {
   if (corsMiddleware !== null) {
     app.use(corsMiddleware);
   }
+
+  // Better Auth consumes the raw request body; mount before express.json().
+  app.all('/api/auth/*splat', authNoStore, authPathGuard, toNodeHandler(getAuth()));
 
   // Body parsing with a bounded payload size.
   app.use(express.json({ limit: '1mb' }));
