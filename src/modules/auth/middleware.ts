@@ -226,10 +226,14 @@ export function createVerifyToken(dependencies: AuthMiddlewareDependencies) {
   };
 }
 
-function roleGuard(allowed: readonly AuthRole[]): RequestHandler {
+export function authorizeRoles(...allowed: [AuthRole, ...AuthRole[]]): RequestHandler {
   return (req, _res, next) => {
     if (req.principal === undefined) {
       next(unauthenticated());
+      return;
+    }
+    if (req.principal.blocked) {
+      next(new AppError(403, 'ACCOUNT_BLOCKED', 'This account is blocked.'));
       return;
     }
     if (!allowed.includes(req.principal.role)) {
@@ -240,10 +244,10 @@ function roleGuard(allowed: readonly AuthRole[]): RequestHandler {
   };
 }
 
-export const verifyBuyer = roleGuard(['buyer', 'seller']);
-export const verifyBuyerOnly = roleGuard(['buyer']);
-export const verifySeller = roleGuard(['seller']);
-export const verifyAdmin = roleGuard(['admin']);
+export const verifyBuyer = authorizeRoles('buyer', 'seller');
+export const verifyBuyerOnly = authorizeRoles('buyer');
+export const verifySeller = authorizeRoles('seller');
+export const verifyAdmin = authorizeRoles('admin');
 
 const defaultDependencies: AuthMiddlewareDependencies = {
   getDatabase,

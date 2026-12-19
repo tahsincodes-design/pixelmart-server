@@ -11,6 +11,7 @@ Express + strict TypeScript API for PixelMart. See `../docs/architecture.md` §8
 | `npm start` | Run the compiled server from `dist/` |
 | `npm run typecheck` | Type-check without emitting |
 | `npm run auth:smoke` | Smoke-test Better Auth flows using an in-memory adapter |
+| `npm run admin:bootstrap` | Manually bootstrap or promote an Admin; never runs with the API |
 
 ## Environment
 
@@ -33,6 +34,23 @@ Copy `.env.example` to `.env` and adjust values. Configuration is validated with
 | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | No | — | Optional; both must be configured to enable Google OAuth |
 
 Auth routes are served at `/api/auth/*`. Email/password registration enforces 8–128 character passwords; role and account governance fields are server-managed. Email verification and password recovery routes are disabled. The JWT plugin publishes keys at `/api/auth/jwks` and issues session-bound tokens at `GET /api/auth/token`.
+
+### Admin bootstrap
+
+There is no public Admin registration or role-escalation endpoint. To promote an
+existing account, set `ADMIN_BOOTSTRAP_EMAIL` and `ADMIN_BOOTSTRAP_REASON`, then
+run `npm run admin:bootstrap`. To create the initial account, also provide
+`ADMIN_BOOTSTRAP_NAME` and `ADMIN_BOOTSTRAP_PASSWORD` through a secure environment
+or secret manager; passwords must be 8–128 characters. Do not put production
+credentials in shell history or commit them. The command is repeatable: an
+already-active Admin is left unchanged, while blocked or deleted accounts are
+refused. It logs only the account id and outcome.
+
+Future user-management endpoints must protect the last active Admin in a
+MongoDB transaction: count other active, unblocked Admins and perform the
+guarded target change in the same transaction, incrementing the acting Admin's
+`governanceRevision` to serialize concurrent governance operations. Never commit
+a change that leaves zero active Admins; see `../docs/authentication.md` §8.2.
 
 ## Endpoints
 

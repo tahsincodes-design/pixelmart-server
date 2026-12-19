@@ -13,6 +13,7 @@
     "start": "node dist/server.js",
     "typecheck": "tsc --noEmit -p tsconfig.json && tsc -p tsconfig.scripts.json",
     "ensure-indexes": "tsx scripts/ensure-indexes.ts",
+    "admin:bootstrap": "tsx scripts/create-admin.ts",
     "auth:smoke": "tsx scripts/auth-smoke.ts",
     "test": "node --import tsx --test src/modules/auth/middleware.test.ts"
   },
