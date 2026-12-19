@@ -2,6 +2,7 @@ export type ErrorCode =
   | 'VALIDATION_ERROR'
   | 'INVALID_INPUT'
   | 'UNAUTHENTICATED'
+  | 'SESSION_EXPIRED'
   | 'FORBIDDEN'
   | 'ACCOUNT_BLOCKED'
   | 'NOT_FOUND'
