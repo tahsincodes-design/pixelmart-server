@@ -3,6 +3,12 @@ import {
   adminCategorySchema,
   categoryPublicSchema,
 } from './modules/categories/categories.dto.js';
+import { adminProductSchema } from './modules/admin-products/admin-products.dto.js';
+import {
+  adminProductIdParamsSchema,
+  adminProductListQuerySchema,
+  productModerationBodySchema,
+} from './modules/admin-products/admin-products.validator.js';
 import {
   adminCategoryListQuerySchema,
   categoryIdParamsSchema,
@@ -166,11 +172,15 @@ export function buildOpenApiDocument(): JsonObject {
       title: 'PixelMart API',
       version: '0.1.0',
       description:
-        'Server API contract generated from Zod schemas. Covers the public catalog, Admin category governance and Seller product management routes.',
+        'Server API contract generated from Zod schemas. Covers the public catalog, Admin product/category governance and Seller product management routes.',
     },
     tags: [
       { name: 'Categories', description: 'Public active category reads.' },
       { name: 'Catalog', description: 'Public product list, search, filter and detail.' },
+      {
+        name: 'Admin Products',
+        description: 'Admin-only product moderation and publication decisions.',
+      },
       {
         name: 'Admin Categories',
         description: 'Admin-only category governance.',
@@ -430,6 +440,59 @@ export function buildOpenApiDocument(): JsonObject {
           },
         },
       },
+      '/api/v1/admin/products': {
+        get: {
+          operationId: 'listAdminProducts',
+          tags: ['Admin Products'],
+          summary: 'List products for moderation',
+          description:
+            'Lists non-deleted products with status, seller, category and title/slug filters. Seller and category fields are safe summaries; deliverable keys and version history are never returned.',
+          ...securityMetadata([{ bearerAuth: [] }]),
+          parameters: parametersFromObjectSchema(adminProductListQuerySchema, 'query'),
+          responses: {
+            '200': response('Admin moderation records.', collectionEnvelope('AdminProduct')),
+            '400': errorResponse('Invalid moderation list query.'),
+            '401': errorResponse('Authentication required.'),
+            '403': errorResponse('Admin role required or account blocked.'),
+          },
+        },
+      },
+      '/api/v1/admin/products/{id}': {
+        get: {
+          operationId: 'getAdminProduct',
+          tags: ['Admin Products'],
+          summary: 'Get product moderation details',
+          ...securityMetadata([{ bearerAuth: [] }]),
+          parameters: parametersFromObjectSchema(adminProductIdParamsSchema, 'path'),
+          responses: {
+            '200': response('Safe product and seller detail.', singleEnvelope('AdminProduct')),
+            '400': errorResponse('Invalid product id.'),
+            '401': errorResponse('Authentication required.'),
+            '403': errorResponse('Admin role required or account blocked.'),
+            '404': errorResponse('Product not found.'),
+          },
+        },
+      },
+      '/api/v1/admin/products/{id}/moderation': {
+        post: {
+          operationId: 'moderateAdminProduct',
+          tags: ['Admin Products'],
+          summary: 'Approve, reject or take down a product',
+          description:
+            'Requires a pending submission for approve/reject, or an approved product for takedown. Approval validates listing prerequisites, publishes the product and appends a bounded version snapshot. Rejection/takedown reasons are required.',
+          ...securityMetadata([{ bearerAuth: [] }]),
+          parameters: parametersFromObjectSchema(adminProductIdParamsSchema, 'path'),
+          requestBody: requestBody(productModerationBodySchema),
+          responses: {
+            '200': response('Moderation decision saved.', singleEnvelope('AdminProduct')),
+            '400': errorResponse('Invalid product id or moderation request.'),
+            '401': errorResponse('Authentication required.'),
+            '403': errorResponse('Admin role required or account blocked.'),
+            '404': errorResponse('Product not found.'),
+            '409': errorResponse('Product state or approval prerequisite conflict.'),
+          },
+        },
+      },
       '/api/v1/admin/categories': {
         get: {
           operationId: 'listAdminCategories',
@@ -516,6 +579,7 @@ export function buildOpenApiDocument(): JsonObject {
         PublicProductCard: jsonSchema(publicProductCardSchema, 'output'),
         PublicProductDetail: jsonSchema(publicProductDetailSchema, 'output'),
         SellerProduct: jsonSchema(sellerProductSchema, 'output'),
+        AdminProduct: jsonSchema(adminProductSchema, 'output'),
         PaginationMeta: jsonSchema(paginationMetaSchema, 'output'),
         ErrorEnvelope: jsonSchema(errorEnvelopeSchema, 'output'),
       },

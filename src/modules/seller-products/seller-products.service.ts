@@ -237,13 +237,16 @@ export function createSellerProductsService(
         published: false,
         moderation: {
           submittedAt: null,
+          reviewedBy: null,
           reviewedAt: null,
           reason: null,
+          unpublishedBy: null,
           unpublishedAt: null,
           unpublishReason: null,
         },
         releaseNotes: input.releaseNotes ?? '',
         currentVersion: 0,
+        versionHistory: [],
         createdAt: now,
         updatedAt: now,
         deletedAt: null,
@@ -354,7 +357,14 @@ export function createSellerProductsService(
       }
 
       const previousKey = existing.deliverable?.storageKey;
-      if (previousKey !== undefined && previousKey !== storageKey) {
+      const previousKeyIsVersioned = existing.versionHistory?.some(
+        (version) => version.deliverable.storageKey === previousKey,
+      ) ?? false;
+      if (
+        previousKey !== undefined &&
+        previousKey !== storageKey &&
+        !previousKeyIsVersioned
+      ) {
         try {
           await storage.delete(previousKey);
         } catch (error) {

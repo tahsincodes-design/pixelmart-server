@@ -296,3 +296,46 @@ test('replacing an approved deliverable returns the product to review and remove
   assert.equal(storage.objects.has(oldKey), false);
   assert.equal(storage.objects.size, 1);
 });
+
+test('replacing a deliverable retains the prior object while an approved version references it', async () => {
+  const oldKey = `deliverables/${sellerId.toHexString()}/${productId.toHexString()}/version-1.pdf`;
+  const oldDeliverable = {
+    storageKey: oldKey,
+    originalFilename: 'version-1.pdf',
+    mimeType: 'application/pdf',
+    sizeBytes: 12,
+    uploadedAt: new Date('2026-12-01T10:00:00.000Z'),
+  };
+  const previous = productDocument({
+    status: 'approved',
+    published: true,
+    deliverable: oldDeliverable,
+    versionHistory: [{
+      version: 1,
+      title: 'Interface Kit',
+      description: 'A complete interface kit for product teams.',
+      priceMinor: 1200,
+      currency: 'USD',
+      categoryId,
+      categoryName: 'UI Kits',
+      previewMedia: [preview],
+      deliverable: oldDeliverable,
+      changelog: null,
+      approvedBy: sellerId,
+      approvedAt: new Date('2026-12-01T11:00:00.000Z'),
+    }],
+  });
+  const fake = fakeDatabase(previous);
+  const storage = storageFake();
+  storage.objects.set(oldKey, Buffer.from('retained approved file'));
+  const service = createSellerProductsService(fake.db, 'USD', storage.storage);
+
+  const result = await service.uploadDeliverable(
+    principal(),
+    productId.toHexString(),
+    pdfFile({ originalname: 'replacement.pdf' }),
+  );
+  assert.equal(result.status, 'pending_review');
+  assert.equal(storage.objects.has(oldKey), true);
+  assert.equal(storage.objects.size, 2);
+});

@@ -10,6 +10,8 @@ import {
 import { createCategoriesService } from '../modules/categories/categories.service.js';
 import { createCatalogRouter } from '../modules/catalog/catalog.routes.js';
 import { createCatalogService } from '../modules/catalog/catalog.service.js';
+import { createAdminProductsRouter } from '../modules/admin-products/admin-products.routes.js';
+import { createAdminProductsService } from '../modules/admin-products/admin-products.service.js';
 import { createSellerProductsRouter } from '../modules/seller-products/seller-products.routes.js';
 import { createSellerProductsService } from '../modules/seller-products/seller-products.service.js';
 import { buildOpenApiDocument } from '../openapi.js';
@@ -29,6 +31,7 @@ export function createApiV1Router(dependencies: ApiV1RouterDependencies = {}): R
   const resolveDatabase = dependencies.getDatabase ?? getDatabase;
   const getCategoriesService = () => createCategoriesService(resolveDatabase());
   const getCatalogService = () => createCatalogService(resolveDatabase());
+  const getAdminProductsService = () => createAdminProductsService(resolveDatabase());
   const getSellerProductsService = () =>
     createSellerProductsService(resolveDatabase());
 
@@ -54,6 +57,12 @@ export function createApiV1Router(dependencies: ApiV1RouterDependencies = {}): R
   );
 
   // Admin category governance: authenticated, unblocked Admin only.
+  router.use(
+    '/admin/products',
+    verifyToken(),
+    verifyAdmin,
+    createAdminProductsRouter(getAdminProductsService),
+  );
   router.use(
     '/admin/categories',
     verifyToken(),

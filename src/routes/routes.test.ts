@@ -11,7 +11,7 @@ import { requestContext } from '../middleware/request-context.js';
 import { buildOpenApiDocument } from '../openapi.js';
 import { createApiV1Router } from './index.js';
 
-test('OpenAPI 3.1 contract covers catalog, categories and seller products', async () => {
+test('OpenAPI 3.1 contract covers catalog, admin governance and seller products', async () => {
   const document = buildOpenApiDocument();
   assert.equal(document.openapi, '3.1.0');
 
@@ -19,6 +19,9 @@ test('OpenAPI 3.1 contract covers catalog, categories and seller products', asyn
   assert.deepEqual(Object.keys(paths).sort(), [
     '/api/v1/admin/categories',
     '/api/v1/admin/categories/{id}',
+    '/api/v1/admin/products',
+    '/api/v1/admin/products/{id}',
+    '/api/v1/admin/products/{id}/moderation',
     '/api/v1/categories',
     '/api/v1/products',
     '/api/v1/products/{slug}',
@@ -37,6 +40,12 @@ test('OpenAPI 3.1 contract covers catalog, categories and seller products', asyn
     'delete',
     'patch',
   ]);
+  assert.deepEqual(Object.keys(paths['/api/v1/admin/products'] ?? {}).sort(), ['get']);
+  assert.deepEqual(Object.keys(paths['/api/v1/admin/products/{id}'] ?? {}).sort(), ['get']);
+  assert.deepEqual(
+    Object.keys(paths['/api/v1/admin/products/{id}/moderation'] ?? {}).sort(),
+    ['post'],
+  );
 
   const components = document.components as {
     schemas: Record<string, unknown>;
@@ -44,6 +53,7 @@ test('OpenAPI 3.1 contract covers catalog, categories and seller products', asyn
   };
   for (const name of [
     'AdminCategory',
+    'AdminProduct',
     'CategoryPublic',
     'ErrorEnvelope',
     'PaginationMeta',
@@ -100,6 +110,7 @@ test('GET /api/v1/openapi.json serves the read-only contract in non-production',
     assert.equal(body.openapi, '3.1.0');
     assert.ok('/api/v1/products' in body.paths);
     assert.ok('/api/v1/admin/categories/{id}' in body.paths);
+    assert.ok('/api/v1/admin/products/{id}/moderation' in body.paths);
     assert.ok('/api/v1/seller/products/{id}/submit' in body.paths);
     assert.ok('/api/v1/seller/products/{id}/deliverable' in body.paths);
   } finally {

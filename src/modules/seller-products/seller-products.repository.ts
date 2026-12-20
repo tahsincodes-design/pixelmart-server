@@ -12,6 +12,30 @@ export type SellerProductStatus =
   | 'rejected'
   | 'archived';
 
+export interface ProductDeliverableDocument {
+  storageKey?: string;
+  originalFilename: string;
+  mimeType: string;
+  sizeBytes: number;
+  uploadedAt: Date;
+  sha256?: string;
+}
+
+export interface ProductVersionDocument {
+  version: number;
+  title: string;
+  description: string;
+  priceMinor: number;
+  currency: string;
+  categoryId: ObjectId;
+  categoryName: string;
+  previewMedia: PreviewMedia[];
+  deliverable: ProductDeliverableDocument;
+  changelog: string | null;
+  approvedBy: ObjectId;
+  approvedAt: Date;
+}
+
 export interface SellerProductDocument extends Document {
   _id: ObjectId;
   sellerId: ObjectId;
@@ -22,24 +46,21 @@ export interface SellerProductDocument extends Document {
   priceMinor: number;
   currency: string;
   previewMedia?: PreviewMedia[];
-  deliverable?: {
-    storageKey?: string;
-    originalFilename: string;
-    mimeType: string;
-    sizeBytes: number;
-    uploadedAt: Date;
-  } | null;
+  deliverable?: ProductDeliverableDocument | null;
   status: SellerProductStatus;
   published: boolean;
   moderation: {
     submittedAt: Date | null;
+    reviewedBy?: ObjectId | null;
     reviewedAt: Date | null;
     reason: string | null;
+    unpublishedBy?: ObjectId | null;
     unpublishedAt: Date | null;
     unpublishReason: string | null;
   };
   releaseNotes?: string;
   currentVersion?: number;
+  versionHistory?: ProductVersionDocument[];
   createdAt: Date;
   updatedAt: Date;
   deletedAt?: Date | null;
@@ -138,6 +159,17 @@ export async function findActiveCategory(
     { projection: { _id: 1 } },
   );
   return category !== null;
+}
+
+export async function findActiveCategoryForModeration(
+  db: Db,
+  categoryId: ObjectId,
+): Promise<{ name: string; slug: string } | null> {
+  const category = await db.collection<{ name: string; slug: string }>(CATEGORIES).findOne(
+    { _id: categoryId, active: true, deletedAt: null },
+    { projection: { _id: 0, name: 1, slug: 1 } },
+  );
+  return category === null ? null : { name: category.name, slug: category.slug };
 }
 
 export async function insertSellerProduct(
