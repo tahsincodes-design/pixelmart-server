@@ -10,6 +10,8 @@ Express + strict TypeScript API for PixelMart. See `../docs/architecture.md` §8
 | `npm run build` | Compile TypeScript to `dist/` |
 | `npm start` | Run the compiled server from `dist/` |
 | `npm run typecheck` | Type-check without emitting |
+| `npm test` | Run the server unit and integration tests (Node test runner) |
+| `npm run ensure-indexes` | Idempotently create the baseline MongoDB indexes (release/deploy gate) |
 | `npm run auth:smoke` | Smoke-test Better Auth flows using an in-memory adapter |
 | `npm run admin:bootstrap` | Manually bootstrap or promote an Admin; never runs with the API |
 
@@ -55,4 +57,11 @@ a change that leaves zero active Admins; see `../docs/authentication.md` §8.2.
 
 ## Endpoints
 
-- `GET /api/v1/health` — liveness check; returns `{ "data": { "status": "ok", "timestamp": "..." } }`.
+### Operational health checks
+
+Both endpoints are unauthenticated, mounted outside `/api/v1`, and return `Cache-Control: no-store`. They return minimal status only and never expose configuration values, connection strings, credentials, stack traces or dependency internals.
+
+- `GET /healthz` — process liveness only; does not touch MongoDB. Returns `200` with `{ "data": { "status": "ok", "timestamp": "..." } }` while the process is running, including when the database is unavailable.
+- `GET /readyz` — readiness; pings MongoDB (required configuration is validated at startup). Returns `200` with `{ "data": { "status": "ready", "timestamp": "..." } }` when ready, or `503` with the standard error envelope `{ "error": { "code": "SERVICE_UNAVAILABLE", "message": "Service is not ready.", "requestId": "..." } }` when not ready.
+
+`X-Request-Id` is echoed on both responses. `GET /api/v1/health` is not part of the API contract and is no longer served (it returns `404 NOT_FOUND`).

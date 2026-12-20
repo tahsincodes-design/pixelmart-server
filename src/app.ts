@@ -13,7 +13,10 @@ import {
   authTokenGuard,
   getAuth,
 } from './modules/auth/auth.js';
-import { readinessRouter } from './modules/health/health.routes.js';
+import {
+  healthzRouter,
+  readinessRouter,
+} from './modules/health/health.routes.js';
 import { apiV1Router } from './routes/index.js';
 
 /** Express app assembly. Middleware order follows docs/architecture.md §6.2. */
@@ -47,7 +50,9 @@ export function createApp(): Express {
   // Body parsing with a bounded payload size.
   app.use(express.json({ limit: '1mb' }));
 
-  // Operational readiness probe (MongoDB ping), outside the versioned API.
+  // Operational health probes, outside the versioned API and unauthenticated.
+  // Liveness has no database dependency; readiness pings MongoDB.
+  app.use('/healthz', healthzRouter);
   app.use('/readyz', readinessRouter);
 
   // Versioned API routes.

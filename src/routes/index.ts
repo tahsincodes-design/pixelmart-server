@@ -1,7 +1,7 @@
 import { Router } from 'express';
-import { healthRouter } from '../modules/health/health.routes.js';
 
-/** Versioned REST API router mounted at /api/v1. */
+/**
+ * Versioned REST API router mounted at /api/v1.
+ * Operational probes live outside this router at GET /healthz and GET /readyz.
+ */
 export const apiV1Router: Router = Router();
-
-apiV1Router.use('/health', healthRouter);
