@@ -29,7 +29,12 @@ import {
 } from './modules/cart/cart.validator.js';
 import { checkoutSessionSchema } from './modules/checkout/checkout.dto.js';
 import { checkoutBodySchema } from './modules/checkout/checkout.validator.js';
-import { orderIdParamsSchema, orderStatusSchema } from './modules/orders/orders.dto.js';
+import {
+  orderIdParamsSchema,
+  orderListQuerySchema,
+  orderSchema,
+  orderStatusSchema,
+} from './modules/orders/orders.dto.js';
 import {
   catalogListQuerySchema,
   productSlugParamsSchema,
@@ -170,8 +175,8 @@ function securityMetadata(security: JsonObject[]): { security: JsonObject[] } {
 }
 
 /**
- * Builds the OpenAPI 3.1 contract for category, catalog and seller-product routes from
- * the module Zod validators and DTO schemas (docs/architecture.md §9.5).
+ * Builds the OpenAPI 3.1 contract from module Zod validators and DTO schemas
+ * (docs/architecture.md §9.5).
  */
 export function buildOpenApiDocument(): JsonObject {
   return {
@@ -180,14 +185,17 @@ export function buildOpenApiDocument(): JsonObject {
       title: 'PixelMart API',
       version: '0.1.0',
       description:
-        'Server API contract generated from Zod schemas. Covers authenticated carts, checkout payment status, the public catalog, Admin product/category governance and Seller product management routes.',
+        'Server API contract generated from Zod schemas. Covers authenticated carts, buyer-authorized order history and payment status, the public catalog, Admin product/category governance and Seller product management routes.',
     },
     tags: [
       { name: 'Categories', description: 'Public active category reads.' },
       { name: 'Catalog', description: 'Public product list, search, filter and detail.' },
       { name: 'Cart', description: 'Authenticated server-persisted shopping carts.' },
       { name: 'Checkout', description: 'Server-priced Stripe Checkout initiation.' },
-      { name: 'Orders', description: 'Buyer-scoped payment and fulfillment status.' },
+      {
+        name: 'Orders',
+        description: 'Buyer-owned order snapshots, payment status and fulfillment state.',
+      },
       {
         name: 'Admin Products',
         description: 'Admin-only product moderation and publication decisions.',
@@ -357,6 +365,41 @@ export function buildOpenApiDocument(): JsonObject {
           parameters: parametersFromObjectSchema(orderIdParamsSchema, 'path'),
           responses: {
             '200': response('Current order payment and fulfillment status.', singleEnvelope('OrderStatus')),
+            '400': errorResponse('Invalid order id.'),
+            '401': errorResponse('Authentication required.'),
+            '403': errorResponse('Buyer or Seller role required, or account blocked.'),
+            '404': errorResponse('Order not found for the authenticated buyer.'),
+          },
+        },
+      },
+      '/api/v1/orders': {
+        get: {
+          operationId: 'listBuyerOrders',
+          tags: ['Orders'],
+          summary: 'List the authenticated buyer’s orders',
+          description:
+            'Returns the authenticated buyer’s safe order snapshots, paginated and optionally filtered by order status. Product and price data comes from the order snapshot; private deliverable and payment-provider fields are never returned.',
+          ...securityMetadata([{ bearerAuth: [] }]),
+          parameters: parametersFromObjectSchema(orderListQuerySchema, 'query'),
+          responses: {
+            '200': response('Buyer-owned order history.', collectionEnvelope('Order')),
+            '400': errorResponse('Invalid pagination or order status filter.'),
+            '401': errorResponse('Authentication required.'),
+            '403': errorResponse('Buyer or Seller role required, or account blocked.'),
+          },
+        },
+      },
+      '/api/v1/orders/{id}': {
+        get: {
+          operationId: 'getBuyerOrder',
+          tags: ['Orders'],
+          summary: 'Read an owned order and its product snapshots',
+          description:
+            'Returns safe product, quantity, price, currency, total, payment and fulfillment fields for an order owned by the authenticated buyer.',
+          ...securityMetadata([{ bearerAuth: [] }]),
+          parameters: parametersFromObjectSchema(orderIdParamsSchema, 'path'),
+          responses: {
+            '200': response('Buyer-owned order details.', singleEnvelope('Order')),
             '400': errorResponse('Invalid order id.'),
             '401': errorResponse('Authentication required.'),
             '403': errorResponse('Buyer or Seller role required, or account blocked.'),
@@ -700,6 +743,7 @@ export function buildOpenApiDocument(): JsonObject {
         PublicProductDetail: jsonSchema(publicProductDetailSchema, 'output'),
         Cart: jsonSchema(cartSchema, 'output'),
         CheckoutSession: jsonSchema(checkoutSessionSchema, 'output'),
+        Order: jsonSchema(orderSchema, 'output'),
         OrderStatus: jsonSchema(orderStatusSchema, 'output'),
         SellerProduct: jsonSchema(sellerProductSchema, 'output'),
         AdminProduct: jsonSchema(adminProductSchema, 'output'),

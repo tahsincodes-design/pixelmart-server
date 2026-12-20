@@ -11,7 +11,7 @@ import { requestContext } from '../middleware/request-context.js';
 import { buildOpenApiDocument } from '../openapi.js';
 import { createApiV1Router } from './index.js';
 
-test('OpenAPI 3.1 contract covers checkout, cart, catalog, governance and seller products', async () => {
+test('OpenAPI 3.1 contract covers orders, checkout, catalog, governance and seller products', async () => {
   const document = buildOpenApiDocument();
   assert.equal(document.openapi, '3.1.0');
 
@@ -26,6 +26,8 @@ test('OpenAPI 3.1 contract covers checkout, cart, catalog, governance and seller
     '/api/v1/cart/items/{productId}',
     '/api/v1/categories',
     '/api/v1/checkout/sessions',
+    '/api/v1/orders',
+    '/api/v1/orders/{id}',
     '/api/v1/orders/{id}/payment-status',
     '/api/v1/products',
     '/api/v1/products/{slug}',
@@ -61,6 +63,7 @@ test('OpenAPI 3.1 contract covers checkout, cart, catalog, governance and seller
     'Cart',
     'CategoryPublic',
     'CheckoutSession',
+    'Order',
     'OrderStatus',
     'ErrorEnvelope',
     'PaginationMeta',

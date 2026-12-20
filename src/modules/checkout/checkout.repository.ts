@@ -1,4 +1,4 @@
-import { ObjectId, type Db, type Document } from 'mongodb';
+import { ObjectId, type Db, type Document, type Filter } from 'mongodb';
 import type { OrderItemSnapshot } from './checkout.dto.js';
 
 export interface CheckoutCartItem {
@@ -44,6 +44,126 @@ export interface StoredPayment extends Document {
   expiresAt?: Date;
   createdAt: Date;
   updatedAt: Date;
+}
+
+export interface StoredOrderEntitlement extends Document {
+  orderId: ObjectId;
+  buyerId: ObjectId;
+  orderItemId: ObjectId;
+  productId: ObjectId;
+  status: string;
+}
+
+const ORDER_READ_PROJECTION = {
+  _id: 1,
+  buyerId: 1,
+  orderNumber: 1,
+  status: 1,
+  items: 1,
+  totalMinor: 1,
+  currency: 1,
+  createdAt: 1,
+  paidAt: 1,
+} as const;
+
+const PAYMENT_READ_PROJECTION = {
+  orderId: 1,
+  buyerId: 1,
+  status: 1,
+} as const;
+
+const ENTITLEMENT_READ_PROJECTION = {
+  orderId: 1,
+  buyerId: 1,
+  orderItemId: 1,
+  productId: 1,
+  status: 1,
+} as const;
+
+export async function listBuyerOrders(
+  db: Db,
+  buyerId: ObjectId,
+  skip: number,
+  limit: number,
+  status?: StoredOrder['status'],
+): Promise<{ docs: StoredOrder[]; total: number }> {
+  const filter: Filter<StoredOrder> = { buyerId };
+  if (status !== undefined) filter.status = status;
+  const collection = db.collection<StoredOrder>('orders');
+  const [docs, total] = await Promise.all([
+    collection
+      .find(filter, { projection: ORDER_READ_PROJECTION })
+      .sort({ createdAt: -1, _id: -1 })
+      .skip(skip)
+      .limit(limit)
+      .toArray(),
+    collection.countDocuments(filter),
+  ]);
+  return { docs, total };
+}
+
+export async function findBuyerOrder(
+  db: Db,
+  buyerId: ObjectId,
+  orderId: ObjectId,
+): Promise<StoredOrder | null> {
+  return db.collection<StoredOrder>('orders').findOne(
+    { _id: orderId, buyerId },
+    { projection: ORDER_READ_PROJECTION },
+  );
+}
+
+export async function findPaymentsForOrders(
+  db: Db,
+  buyerId: ObjectId,
+  orderIds: ObjectId[],
+): Promise<StoredPayment[]> {
+  return db
+    .collection<StoredPayment>('payments')
+    .find(
+      { buyerId, orderId: { $in: orderIds } },
+      { projection: PAYMENT_READ_PROJECTION },
+    )
+    .toArray();
+}
+
+export async function findEntitlementsForOrders(
+  db: Db,
+  buyerId: ObjectId,
+  orderIds: ObjectId[],
+): Promise<StoredOrderEntitlement[]> {
+  return db
+    .collection<StoredOrderEntitlement>('entitlements')
+    .find(
+      { buyerId, orderId: { $in: orderIds }, status: 'active' },
+      { projection: ENTITLEMENT_READ_PROJECTION },
+    )
+    .toArray();
+}
+
+export async function findBuyerPayment(
+  db: Db,
+  buyerId: ObjectId,
+  orderId: ObjectId,
+): Promise<StoredPayment | null> {
+  return db.collection<StoredPayment>('payments').findOne(
+    { orderId, buyerId },
+    { projection: PAYMENT_READ_PROJECTION },
+  );
+}
+
+export async function findOrderEntitlements(
+  db: Db,
+  buyerId: ObjectId,
+  orderId: ObjectId,
+): Promise<StoredOrderEntitlement[]> {
+  return db
+    .collection<StoredOrderEntitlement>('entitlements')
+    .find(
+      { orderId, buyerId, status: 'active' },
+      { projection: ENTITLEMENT_READ_PROJECTION },
+    )
+    .toArray();
 }
 
 interface UserDocument extends Document {
