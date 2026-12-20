@@ -1,7 +1,59 @@
-import { Router } from 'express';
+import { Router, type RequestHandler } from 'express';
+import type { Db } from 'mongodb';
+import { env } from '../config/env.js';
+import { getDatabase } from '../db/mongo.js';
+import { verifyAdmin, verifyToken } from '../modules/auth/middleware.js';
+import {
+  createCategoriesAdminRouter,
+  createCategoriesPublicRouter,
+} from '../modules/categories/categories.routes.js';
+import { createCategoriesService } from '../modules/categories/categories.service.js';
+import { createCatalogRouter } from '../modules/catalog/catalog.routes.js';
+import { createCatalogService } from '../modules/catalog/catalog.service.js';
+import { buildOpenApiDocument } from '../openapi.js';
+import { setNoStore } from '../shared/http.js';
+
+export interface ApiV1RouterDependencies {
+  getDatabase?: () => Db;
+  optionalViewer?: RequestHandler;
+}
 
 /**
  * Versioned REST API router mounted at /api/v1.
  * Operational probes live outside this router at GET /healthz and GET /readyz.
+ * Role gates are applied at these mount points so a missing gate is visible here.
  */
-export const apiV1Router: Router = Router();
+export function createApiV1Router(dependencies: ApiV1RouterDependencies = {}): Router {
+  const resolveDatabase = dependencies.getDatabase ?? getDatabase;
+  const getCategoriesService = () => createCategoriesService(resolveDatabase());
+  const getCatalogService = () => createCatalogService(resolveDatabase());
+
+  const router = Router();
+
+  // Read-only generated contract in non-production (docs/architecture.md §9.5).
+  if (!env.isProduction) {
+    router.get('/openapi.json', (_req, res) => {
+      setNoStore(res);
+      res.status(200).json(buildOpenApiDocument());
+    });
+  }
+
+  // Public reads: no authentication; the catalog uses the shared public predicate.
+  router.use('/categories', createCategoriesPublicRouter(getCategoriesService));
+  router.use(
+    '/products',
+    createCatalogRouter(getCatalogService, dependencies.optionalViewer),
+  );
+
+  // Admin category governance: authenticated, unblocked Admin only.
+  router.use(
+    '/admin/categories',
+    verifyToken(),
+    verifyAdmin,
+    createCategoriesAdminRouter(getCategoriesService),
+  );
+
+  return router;
+}
+
+export const apiV1Router: Router = createApiV1Router();

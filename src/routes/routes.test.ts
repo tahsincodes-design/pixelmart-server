@@ -1,0 +1,102 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { once } from 'node:events';
+import { readFile } from 'node:fs/promises';
+import { createServer } from 'node:http';
+import express from 'express';
+import { env } from '../config/env.js';
+import { errorHandler } from '../middleware/error-handler.js';
+import { notFoundHandler } from '../middleware/not-found.js';
+import { requestContext } from '../middleware/request-context.js';
+import { buildOpenApiDocument } from '../openapi.js';
+import { createApiV1Router } from './index.js';
+
+test('OpenAPI 3.1 contract covers M5 routes and matches the checked-in artifact', async () => {
+  const document = buildOpenApiDocument();
+  assert.equal(document.openapi, '3.1.0');
+
+  const paths = document.paths as Record<string, Record<string, unknown>>;
+  assert.deepEqual(Object.keys(paths).sort(), [
+    '/api/v1/admin/categories',
+    '/api/v1/admin/categories/{id}',
+    '/api/v1/categories',
+    '/api/v1/products',
+    '/api/v1/products/{slug}',
+  ]);
+  assert.deepEqual(Object.keys(paths['/api/v1/admin/categories'] ?? {}).sort(), [
+    'get',
+    'post',
+  ]);
+  assert.deepEqual(Object.keys(paths['/api/v1/admin/categories/{id}'] ?? {}).sort(), [
+    'delete',
+    'patch',
+  ]);
+
+  const components = document.components as {
+    schemas: Record<string, unknown>;
+    securitySchemes: Record<string, unknown>;
+  };
+  for (const name of [
+    'AdminCategory',
+    'CategoryPublic',
+    'ErrorEnvelope',
+    'PaginationMeta',
+    'PreviewMedia',
+    'PublicProductCard',
+    'PublicProductDetail',
+  ]) {
+    assert.ok(name in components.schemas, `Missing schema ${name}`);
+  }
+  assert.ok('bearerAuth' in components.securitySchemes);
+
+  const artifact = await readFile(new URL('../../openapi.json', import.meta.url), 'utf8');
+  assert.deepEqual(JSON.parse(artifact), JSON.parse(JSON.stringify(document)));
+});
+
+test('GET /api/v1/openapi.json serves the read-only contract in non-production', async (t) => {
+  if (env.isProduction) {
+    t.skip('OpenAPI endpoint is disabled in production.');
+    return;
+  }
+
+  const app = express();
+  app.use(requestContext);
+  app.use(
+    '/api/v1',
+    createApiV1Router({
+      getDatabase: () => {
+        throw new Error('database must not be accessed for the contract endpoint');
+      },
+    }),
+  );
+  app.use(notFoundHandler);
+  app.use(errorHandler);
+
+  const server = createServer(app);
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const address = server.address();
+  assert.ok(address !== null && typeof address !== 'string');
+  try {
+    const response = await fetch(
+      `http://127.0.0.1:${address.port}/api/v1/openapi.json`,
+      { headers: { 'X-Request-Id': 'openapi-contract' } },
+    );
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get('cache-control'), 'no-store');
+    assert.equal(response.headers.get('x-request-id'), 'openapi-contract');
+    assert.match(response.headers.get('content-type') ?? '', /^application\/json/);
+    const body = (await response.json()) as {
+      openapi: string;
+      paths: Record<string, unknown>;
+    };
+    assert.equal(body.openapi, '3.1.0');
+    assert.ok('/api/v1/products' in body.paths);
+    assert.ok('/api/v1/admin/categories/{id}' in body.paths);
+  } finally {
+    await new Promise<void>((resolve, reject) => {
+      server.close((error) => (error ? reject(error) : resolve()));
+      server.closeAllConnections();
+    });
+  }
+});

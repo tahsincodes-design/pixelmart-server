@@ -3,6 +3,7 @@ declare global {
     interface Request {
       requestId: string;
       principal?: import('../modules/auth/middleware.js').AuthenticatedPrincipal;
+      validated?: import('../middleware/validate.js').ValidatedRequestData;
     }
   }
 }
