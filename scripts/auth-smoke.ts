@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
 import express from 'express';
 import { once } from 'node:events';
-import { createServer } from 'node:http';
+import { createServer, request as httpRequest } from 'node:http';
 import { toNodeHandler } from 'better-auth/node';
 import { memoryAdapter, type MemoryDB } from 'better-auth/adapters/memory';
 import { errorHandler } from '../src/middleware/error-handler.js';
 import { requestContext } from '../src/middleware/request-context.js';
+import { AUTH_BODY_SIZE_LIMIT_BYTES, authBodySizeGuard } from '../src/middleware/auth-body-size.js';
 
 process.env.NODE_ENV = 'test';
 process.env.MONGODB_URI = 'mongodb://127.0.0.1:27017';
@@ -20,7 +21,10 @@ process.env.AUTH_RATE_LIMIT_ENABLED = 'false';
 process.env.GOOGLE_CLIENT_ID = '';
 process.env.GOOGLE_CLIENT_SECRET = '';
 
-const [{ authNoStore, authPathGuard, createAuth }, { createCorsMiddleware }] =
+const [
+  { authNoStore, authPathGuard, createAuth, createAuthTokenGuard },
+  { createCorsMiddleware },
+] =
   await Promise.all([
     import('../src/modules/auth/auth.js'),
     import('../src/middleware/cors.js'),
@@ -38,7 +42,33 @@ const app = express();
 const cors = createCorsMiddleware(['http://localhost:3000']);
 if (cors !== null) app.use(cors);
 app.use(requestContext);
-app.all('/api/auth/*splat', authNoStore, authPathGuard, toNodeHandler(auth));
+function getRequestHeaders(req: express.Request): Headers {
+  const headers = new Headers();
+  for (const [name, value] of Object.entries(req.headers)) {
+    if (typeof value === 'string') headers.set(name, value);
+    else if (Array.isArray(value)) headers.set(name, value.join(','));
+  }
+  return headers;
+}
+const smokeTokenGuard = createAuthTokenGuard({
+  resolveSession: (req) => auth.api.getSession({ headers: getRequestHeaders(req) }),
+  async getUserState(userId) {
+    const user = memoryDb.users?.find((candidate) => Reflect.get(candidate, 'id') === userId);
+    if (user === undefined) return null;
+    return {
+      blocked: Reflect.get(user, 'blocked') === true,
+      deleted: Reflect.get(user, 'deletedAt') != null,
+    };
+  },
+});
+app.all(
+  '/api/auth/*splat',
+  authNoStore,
+  authPathGuard,
+  authBodySizeGuard,
+  smokeTokenGuard,
+  toNodeHandler(auth),
+);
 app.use(errorHandler);
 
 const server = createServer(app);
@@ -181,6 +211,17 @@ try {
   assert.equal(tokenPayload.aud, 'pixelmart-api-smoke');
   assert.equal('email' in tokenPayload, false, 'JWT payload should not expose the full user object.');
 
+  assert.ok(storedUser);
+  assert.equal(Reflect.set(storedUser, 'blocked', true), true);
+  const blockedTokenResponse = await request('/token', {
+    headers: { Cookie: sessionCookie },
+  });
+  assert.equal(blockedTokenResponse.status, 403);
+  const blockedSessionResponse = await request('/get-session', {
+    headers: { Cookie: sessionCookie },
+  });
+  assert.equal(blockedSessionResponse.status, 200);
+
   const jwks = await request('/jwks');
   assert.equal(jwks.status, 200);
   const jwksBody = (await jwks.json()) as { keys: Array<{ x?: string; d?: string }> };
@@ -214,6 +255,74 @@ try {
   });
   assert.equal(deniedCors.headers.get('access-control-allow-origin'), null);
   assert.ok(registrationCookie.length > 0);
+
+  // STEP-28 (audit finding C-2 / S-1): oversized auth bodies are rejected with
+  // the standard 413 envelope before Better Auth can buffer them.
+  const usersBeforeOversized = memoryDb.users?.length ?? 0;
+
+  const oversizedDeclared = await request('/sign-up/email', {
+    method: 'POST',
+    body: JSON.stringify({
+      name: 'Oversized User',
+      email: 'oversized@pixelmart.test',
+      password: 'Abcdef',
+      padding: 'x'.repeat(AUTH_BODY_SIZE_LIMIT_BYTES),
+    }),
+  });
+  assert.equal(oversizedDeclared.status, 413);
+  const oversizedEnvelope = (await oversizedDeclared.json()) as {
+    error: { code: string; message: string; requestId: string };
+  };
+  assert.equal(oversizedEnvelope.error.code, 'INVALID_INPUT');
+  assert.equal(oversizedEnvelope.error.message, 'Request body exceeds the allowed size.');
+  assert.ok(oversizedEnvelope.error.requestId.length > 0);
+
+  // Bodies without a Content-Length (chunked transfer encoding) are capped too.
+  const oversizedChunked = await new Promise<{
+    status: number | undefined;
+    body: string;
+  }>((resolve, reject) => {
+    const clientRequest = httpRequest(
+      {
+        host: '127.0.0.1',
+        port: address.port,
+        path: '/api/auth/sign-up/email',
+        method: 'POST',
+        headers: { 'content-type': 'application/json', origin: 'http://localhost:3000' },
+      },
+      (response) => {
+        const chunks: Buffer[] = [];
+        response.on('data', (chunk: Buffer) => chunks.push(chunk));
+        response.on('end', () =>
+          resolve({ status: response.statusCode, body: Buffer.concat(chunks).toString('utf8') }),
+        );
+      },
+    );
+    clientRequest.on('error', reject);
+    const payload = 'x'.repeat(AUTH_BODY_SIZE_LIMIT_BYTES + 1);
+    const splitAt = Math.floor(payload.length / 2);
+    clientRequest.write(payload.slice(0, splitAt));
+    clientRequest.write(payload.slice(splitAt));
+    clientRequest.end();
+  });
+  assert.equal(oversizedChunked.status, 413);
+  assert.equal(
+    memoryDb.users?.length ?? 0,
+    usersBeforeOversized,
+    'Oversized bodies must never reach the Better Auth handler.',
+  );
+
+  // The auth surface keeps working normally after oversized rejections.
+  const registrationAfterOversized = await request('/sign-up/email', {
+    method: 'POST',
+    body: JSON.stringify({
+      name: 'Post Limit User',
+      email: 'post-limit@pixelmart.test',
+      password: 'Abcdef',
+    }),
+  });
+  assert.equal(registrationAfterOversized.status, 200);
+
   console.log('Authentication smoke passed: registration, login, sessions, JWT/JWKS, CORS, and blocked flows.');
 } finally {
   await new Promise<void>((resolve, reject) => {

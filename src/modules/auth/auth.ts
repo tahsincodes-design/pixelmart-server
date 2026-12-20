@@ -1,7 +1,8 @@
 import { APIError, createAuthMiddleware } from 'better-auth/api';
 import { betterAuth } from 'better-auth';
 import { mongodbAdapter } from '@better-auth/mongo-adapter';
-import type { RequestHandler } from 'express';
+import type { Request, RequestHandler } from 'express';
+import { ObjectId } from 'mongodb';
 import { jwt } from 'better-auth/plugins';
 import { env } from '../../config/env.js';
 import { getDatabase, getMongoClient } from '../../db/mongo.js';
@@ -80,6 +81,71 @@ export const authPathGuard: RequestHandler = (req, _res, next) => {
   }
   next();
 };
+
+function getRequestHeaders(req: Request): Headers {
+  const headers = new Headers();
+  for (const [name, value] of Object.entries(req.headers)) {
+    if (typeof value === 'string') headers.set(name, value);
+    else if (Array.isArray(value)) headers.set(name, value.join(','));
+  }
+  return headers;
+}
+
+export interface AuthTokenGuardDependencies {
+  resolveSession: (
+    req: Request,
+  ) => Promise<{ user: { id: string } } | null>;
+  getUserState: (
+    userId: string,
+  ) => Promise<{ blocked: boolean; deleted: boolean } | null>;
+}
+
+export function createAuthTokenGuard(
+  dependencies: AuthTokenGuardDependencies,
+): RequestHandler {
+  return async (req, _res, next) => {
+    if (req.method !== 'GET' || req.path !== '/api/auth/token') {
+      next();
+      return;
+    }
+
+    try {
+      const session = await dependencies.resolveSession(req);
+      if (session === null) {
+        next();
+        return;
+      }
+
+      const user = await dependencies.getUserState(session.user.id);
+      if (user === null || user.deleted) {
+        next(new AppError(401, 'UNAUTHENTICATED', 'The authenticated account is unavailable.'));
+        return;
+      }
+      if (user.blocked) {
+        next(new AppError(403, 'ACCOUNT_BLOCKED', 'This account is blocked.'));
+        return;
+      }
+      next();
+    } catch (error) {
+      next(error);
+    }
+  };
+}
+
+export const authTokenGuard = createAuthTokenGuard({
+  resolveSession: (req) => getAuth().api.getSession({ headers: getRequestHeaders(req) }),
+  async getUserState(userId) {
+    if (!/^[0-9a-f]{24}$/i.test(userId)) return null;
+    const user = await getDatabase()
+      .collection<{ blocked?: unknown; deletedAt?: unknown }>('users')
+      .findOne(
+        { _id: new ObjectId(userId) },
+        { projection: { blocked: 1, deletedAt: 1 } },
+      );
+    if (user === null) return null;
+    return { blocked: user.blocked === true, deleted: user.deletedAt != null };
+  },
+});
 
 export function createAuth(database: AuthDatabaseAdapter) {
   return betterAuth({
