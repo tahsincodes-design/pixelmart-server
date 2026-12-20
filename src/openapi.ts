@@ -29,6 +29,7 @@ import {
 } from './modules/cart/cart.validator.js';
 import { checkoutSessionSchema } from './modules/checkout/checkout.dto.js';
 import { checkoutBodySchema } from './modules/checkout/checkout.validator.js';
+import { orderIdParamsSchema, orderStatusSchema } from './modules/orders/orders.dto.js';
 import {
   catalogListQuerySchema,
   productSlugParamsSchema,
@@ -179,13 +180,14 @@ export function buildOpenApiDocument(): JsonObject {
       title: 'PixelMart API',
       version: '0.1.0',
       description:
-        'Server API contract generated from Zod schemas. Covers authenticated carts, the public catalog, Admin product/category governance and Seller product management routes.',
+        'Server API contract generated from Zod schemas. Covers authenticated carts, checkout payment status, the public catalog, Admin product/category governance and Seller product management routes.',
     },
     tags: [
       { name: 'Categories', description: 'Public active category reads.' },
       { name: 'Catalog', description: 'Public product list, search, filter and detail.' },
       { name: 'Cart', description: 'Authenticated server-persisted shopping carts.' },
       { name: 'Checkout', description: 'Server-priced Stripe Checkout initiation.' },
+      { name: 'Orders', description: 'Buyer-scoped payment and fulfillment status.' },
       {
         name: 'Admin Products',
         description: 'Admin-only product moderation and publication decisions.',
@@ -341,6 +343,24 @@ export function buildOpenApiDocument(): JsonObject {
             '404': errorResponse('A cart product is no longer publicly available.'),
             '409': errorResponse('Cart ownership, availability or checkout conflict.'),
             '503': errorResponse('Stripe is unavailable or not configured.'),
+          },
+        },
+      },
+      '/api/v1/orders/{id}/payment-status': {
+        get: {
+          operationId: 'getOrderPaymentStatus',
+          tags: ['Orders'],
+          summary: 'Read the authenticated buyer’s payment and fulfillment status',
+          description:
+            'Returns live server-side payment and entitlement state for an order owned by the authenticated buyer. Browser return parameters never change payment state.',
+          ...securityMetadata([{ bearerAuth: [] }]),
+          parameters: parametersFromObjectSchema(orderIdParamsSchema, 'path'),
+          responses: {
+            '200': response('Current order payment and fulfillment status.', singleEnvelope('OrderStatus')),
+            '400': errorResponse('Invalid order id.'),
+            '401': errorResponse('Authentication required.'),
+            '403': errorResponse('Buyer or Seller role required, or account blocked.'),
+            '404': errorResponse('Order not found for the authenticated buyer.'),
           },
         },
       },
@@ -680,6 +700,7 @@ export function buildOpenApiDocument(): JsonObject {
         PublicProductDetail: jsonSchema(publicProductDetailSchema, 'output'),
         Cart: jsonSchema(cartSchema, 'output'),
         CheckoutSession: jsonSchema(checkoutSessionSchema, 'output'),
+        OrderStatus: jsonSchema(orderStatusSchema, 'output'),
         SellerProduct: jsonSchema(sellerProductSchema, 'output'),
         AdminProduct: jsonSchema(adminProductSchema, 'output'),
         PaginationMeta: jsonSchema(paginationMetaSchema, 'output'),

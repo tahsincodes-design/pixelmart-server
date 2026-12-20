@@ -202,6 +202,16 @@ const optionalStripeSecretKey = z.preprocess(
     .regex(/^sk_(test|live)_/, 'STRIPE_SECRET_KEY must be a Stripe secret key.')
     .optional(),
 );
+const optionalStripeWebhookSecret = z.preprocess(
+  emptyToUndefined,
+  z
+    .string()
+    .trim()
+    .min(1)
+    .max(256)
+    .regex(/^whsec_[A-Za-z0-9_+/=-]+$/, 'STRIPE_WEBHOOK_SECRET must be a Stripe webhook signing secret.')
+    .optional(),
+);
 const optionalStripeReturnUrl = (field: string, pathname: string) =>
   z.preprocess(
     emptyToUndefined,
@@ -250,6 +260,7 @@ const envSchema = z
       .regex(/^[A-Z]{3}$/, 'MARKETPLACE_CURRENCY must be a three-letter currency code.')
       .default('USD'),
     STRIPE_SECRET_KEY: optionalStripeSecretKey,
+    STRIPE_WEBHOOK_SECRET: optionalStripeWebhookSecret,
     STRIPE_SUCCESS_URL: optionalStripeReturnUrl(
       'STRIPE_SUCCESS_URL',
       '/checkout/success',
@@ -342,6 +353,7 @@ const envSchema = z
   .superRefine((data, ctx) => {
     const stripeSettings = [
       data.STRIPE_SECRET_KEY,
+      data.STRIPE_WEBHOOK_SECRET,
       data.STRIPE_SUCCESS_URL,
       data.STRIPE_CANCEL_URL,
     ];
@@ -353,7 +365,7 @@ const envSchema = z
         code: 'custom',
         path: ['STRIPE_SECRET_KEY'],
         message:
-          'STRIPE_SECRET_KEY, STRIPE_SUCCESS_URL and STRIPE_CANCEL_URL must be configured together.',
+          'STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET, STRIPE_SUCCESS_URL and STRIPE_CANCEL_URL must be configured together.',
       });
     }
     if (
@@ -483,6 +495,7 @@ export const env = Object.freeze({
   trustProxyHops: parsed.data.TRUST_PROXY_HOPS,
   marketplaceCurrency: parsed.data.MARKETPLACE_CURRENCY,
   stripeSecretKey: parsed.data.STRIPE_SECRET_KEY,
+  stripeWebhookSecret: parsed.data.STRIPE_WEBHOOK_SECRET,
   stripeSuccessUrl: parsed.data.STRIPE_SUCCESS_URL,
   stripeCancelUrl: parsed.data.STRIPE_CANCEL_URL,
   trustedOrigins: parsed.data.TRUSTED_ORIGINS,

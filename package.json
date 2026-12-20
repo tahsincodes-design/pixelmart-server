@@ -13,10 +13,11 @@
     "start": "node dist/server.js",
     "typecheck": "tsc --noEmit -p tsconfig.json && tsc -p tsconfig.scripts.json",
     "ensure-indexes": "tsx scripts/ensure-indexes.ts",
+    "migrate-stripe-session-index": "tsx scripts/migrate-stripe-session-index.ts",
     "admin:bootstrap": "tsx scripts/create-admin.ts",
     "auth:smoke": "tsx scripts/auth-smoke.ts",
     "openapi:generate": "tsx scripts/generate-openapi.ts",
-    "test": "node --import tsx --test src/modules/auth/middleware.test.ts src/middleware/auth-body-size.test.ts src/modules/health/health.test.ts src/modules/categories/categories.test.ts src/modules/catalog/catalog.test.ts src/modules/cart/cart.test.ts src/modules/checkout/checkout.test.ts src/modules/seller-products/seller-products.test.ts src/modules/seller-products/deliverable-upload.test.ts src/modules/admin-products/admin-products.test.ts src/routes/routes.test.ts"
+    "test": "node --import tsx --test src/modules/auth/middleware.test.ts src/middleware/auth-body-size.test.ts src/modules/health/health.test.ts src/modules/categories/categories.test.ts src/modules/catalog/catalog.test.ts src/modules/cart/cart.test.ts src/modules/checkout/checkout.test.ts src/modules/payments/payments.test.ts src/modules/seller-products/seller-products.test.ts src/modules/seller-products/deliverable-upload.test.ts src/modules/admin-products/admin-products.test.ts src/routes/routes.test.ts"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1194.0",
@@ -31,6 +32,7 @@
     "mongodb": "^7.10.1",
     "mongodb-connection-string-url": "^7.0.3",
     "multer": "^2.5.0",
+    "stripe": "^23.4.0",
     "zod": "^4.6.7"
   },
   "devDependencies": {

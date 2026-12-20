@@ -3,7 +3,15 @@ import type { OrderItemSnapshot } from './checkout.dto.js';
 
 export interface CheckoutCartItem {
   productId: ObjectId;
+  cartItemId: ObjectId;
   quantity: 1;
+  addedAt: Date;
+}
+
+export interface CheckoutCartSnapshotItem {
+  productId: ObjectId;
+  cartItemId: ObjectId;
+  addedAt: Date;
 }
 
 export interface StoredOrder extends Document {
@@ -12,6 +20,7 @@ export interface StoredOrder extends Document {
   orderNumber: string;
   status: 'pending' | 'paid' | 'failed' | 'expired';
   items: OrderItemSnapshot[];
+  cartSnapshot?: CheckoutCartSnapshotItem[];
   totalMinor: number;
   currency: string;
   checkoutIdempotencyKeyHash: string;
@@ -22,6 +31,8 @@ export interface StoredOrder extends Document {
 
 export interface StoredPayment extends Document {
   _id: ObjectId;
+  provider?: 'stripe';
+  method?: 'checkout';
   orderId: ObjectId;
   buyerId: ObjectId;
   amountMinor: number;
@@ -39,8 +50,11 @@ interface UserDocument extends Document {
   cart?: {
     items?: Array<{
       productId?: unknown;
+      cartItemId?: unknown;
       quantity?: unknown;
+      addedAt?: unknown;
     }>;
+    updatedAt?: unknown;
   };
 }
 
@@ -48,9 +62,10 @@ export async function findCheckoutCart(
   db: Db,
   buyerId: ObjectId,
 ): Promise<CheckoutCartItem[] | null> {
-  const user = await db.collection<UserDocument>('users').findOne(
+  const users = db.collection<UserDocument>('users');
+  const user = await users.findOne(
     { _id: buyerId },
-    { projection: { _id: 0, 'cart.items': 1 } },
+    { projection: { _id: 0, 'cart.items': 1, 'cart.updatedAt': 1 } },
   );
   if (user === null) return null;
 
@@ -62,11 +77,96 @@ export async function findCheckoutCart(
   const validItems = items.filter(
     (
       item,
-    ): item is { productId: ObjectId; quantity: 1 } =>
-      item.productId instanceof ObjectId && item.quantity === 1,
+    ): item is {
+      productId: ObjectId;
+      cartItemId?: ObjectId;
+      quantity: 1;
+      addedAt: Date;
+    } =>
+      item.productId instanceof ObjectId &&
+      (item.cartItemId === undefined || item.cartItemId instanceof ObjectId) &&
+      item.quantity === 1 &&
+      item.addedAt instanceof Date &&
+      Number.isFinite(item.addedAt.getTime()),
   );
   if (validItems.length !== items.length) return null;
-  return validItems.map(({ productId }) => ({ productId, quantity: 1 }));
+
+  const cartUpdatedAt = user.cart?.updatedAt;
+  for (const item of validItems) {
+    if (item.cartItemId !== undefined) continue;
+    const cartItemId = new ObjectId();
+    const updated = await users.updateOne(
+      {
+        _id: buyerId,
+        'cart.updatedAt': cartUpdatedAt instanceof Date ? cartUpdatedAt : null,
+        'cart.items': {
+          $elemMatch: {
+            productId: item.productId,
+            addedAt: item.addedAt,
+            cartItemId: { $exists: false },
+          },
+        },
+      },
+      { $set: { 'cart.items.$.cartItemId': cartItemId } },
+    );
+    if (updated.matchedCount !== 1) return null;
+  }
+
+  const refreshed = await users.findOne(
+    { _id: buyerId },
+    { projection: { _id: 0, 'cart.items': 1, 'cart.updatedAt': 1 } },
+  );
+  const refreshedUpdatedAt = refreshed?.cart?.updatedAt;
+  if (
+    refreshed === null ||
+    (cartUpdatedAt instanceof Date &&
+      (!(refreshedUpdatedAt instanceof Date) ||
+        refreshedUpdatedAt.getTime() !== cartUpdatedAt.getTime())) ||
+    (cartUpdatedAt == null && refreshed.cart?.updatedAt instanceof Date)
+  ) {
+    return null;
+  }
+  const refreshedItems = refreshed.cart?.items;
+  if (refreshedItems === undefined) return [];
+  if (!Array.isArray(refreshedItems)) return null;
+  const identifiedItems = refreshedItems.filter(
+    (
+      item,
+    ): item is {
+      productId: ObjectId;
+      cartItemId: ObjectId;
+      quantity: 1;
+      addedAt: Date;
+    } =>
+      item.productId instanceof ObjectId &&
+      item.cartItemId instanceof ObjectId &&
+      item.quantity === 1 &&
+      item.addedAt instanceof Date &&
+      Number.isFinite(item.addedAt.getTime()),
+  );
+  if (identifiedItems.length !== refreshedItems.length) return null;
+  if (
+    identifiedItems.length !== validItems.length ||
+    validItems.some((previous) => {
+      const current = identifiedItems.find((item) =>
+        item.productId.equals(previous.productId),
+      );
+      return (
+        current === undefined ||
+        current.addedAt.getTime() !== previous.addedAt.getTime() ||
+        (previous.cartItemId !== undefined &&
+          !current.cartItemId.equals(previous.cartItemId))
+      );
+    })
+  ) {
+    return null;
+  }
+  return identifiedItems.map(({ productId, cartItemId, addedAt }) => ({
+    productId,
+    cartItemId,
+    quantity: 1,
+    addedAt,
+  }));
 }
 
 export async function findOrderByCheckoutKey(

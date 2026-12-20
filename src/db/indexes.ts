@@ -17,11 +17,21 @@ export const BUSINESS_COLLECTIONS = [
 ] as const;
 
 export type BusinessCollectionName = (typeof BUSINESS_COLLECTIONS)[number];
+export const PAYMENT_OPERATIONAL_COLLECTIONS = [
+  'entitlements',
+  'webhook_events',
+] as const;
+export type PaymentOperationalCollectionName =
+  (typeof PAYMENT_OPERATIONAL_COLLECTIONS)[number];
+type IndexedCollectionName =
+  | BusinessCollectionName
+  | PaymentOperationalCollectionName;
 
 export interface BusinessIndexDefinition {
   readonly name: string;
   readonly key: Readonly<Record<string, IndexDirection>>;
   readonly unique?: boolean;
+  readonly sparse?: boolean;
   readonly partialFilterExpression?: Readonly<Record<string, unknown>>;
   readonly weights?: Readonly<Record<string, number>>;
   readonly default_language?: string;
@@ -190,6 +200,7 @@ export const BUSINESS_INDEXES: Readonly<
       name: 'payments_stripe_session_unique',
       key: { stripeSessionId: 1 },
       unique: true,
+      sparse: true,
     },
     {
       name: 'payments_stripe_intent_unique',
@@ -238,8 +249,31 @@ export const BUSINESS_INDEXES: Readonly<
   ],
 };
 
+export const PAYMENT_OPERATIONAL_INDEXES: Readonly<
+  Record<PaymentOperationalCollectionName, readonly BusinessIndexDefinition[]>
+> = {
+  entitlements: [
+    {
+      name: 'entitlements_buyer_product_unique',
+      key: { buyerId: 1, productId: 1 },
+      unique: true,
+    },
+    {
+      name: 'entitlements_order',
+      key: { orderId: 1 },
+    },
+  ],
+  webhook_events: [
+    {
+      name: 'webhook_events_provider_event_unique',
+      key: { provider: 1, eventId: 1 },
+      unique: true,
+    },
+  ],
+};
+
 export interface EnsureIndexesResult {
-  readonly collections: readonly BusinessCollectionName[];
+  readonly collections: readonly IndexedCollectionName[];
   readonly created: readonly string[];
   readonly unchanged: readonly string[];
   readonly skippedExistingEquivalent: readonly string[];
@@ -314,6 +348,7 @@ function matchesDefinition(
       ) &&
       existing.default_language === desired.default_language &&
       Boolean(existing.unique) === Boolean(desired.unique) &&
+      Boolean(existing.sparse) === Boolean(desired.sparse) &&
       sameObject(
         existing.partialFilterExpression as
           | Readonly<Record<string, unknown>>
@@ -329,6 +364,7 @@ function matchesDefinition(
       desired.key,
     ) &&
     Boolean(existing.unique) === Boolean(desired.unique) &&
+    Boolean(existing.sparse) === Boolean(desired.sparse) &&
     sameObject(
       existing.partialFilterExpression as
         | Readonly<Record<string, unknown>>
@@ -340,7 +376,7 @@ function matchesDefinition(
 
 async function listExistingIndexes(
   db: Db,
-  collection: BusinessCollectionName,
+  collection: IndexedCollectionName,
 ): Promise<IndexDescription[]> {
   const collectionExists =
     (
@@ -362,6 +398,7 @@ function toIndexDescription(
   };
 
   if (definition.unique === true) description.unique = true;
+  if (definition.sparse === true) description.sparse = true;
   if (definition.partialFilterExpression !== undefined) {
     description.partialFilterExpression = {
       ...definition.partialFilterExpression,
@@ -389,8 +426,16 @@ export async function ensureIndexes(db: Db): Promise<EnsureIndexesResult> {
   const unchanged: string[] = [];
   const skippedExistingEquivalent: string[] = [];
 
-  for (const collection of BUSINESS_COLLECTIONS) {
-    const desiredDefinitions = BUSINESS_INDEXES[collection];
+  const indexedCollections: readonly IndexedCollectionName[] = [
+    ...BUSINESS_COLLECTIONS,
+    ...PAYMENT_OPERATIONAL_COLLECTIONS,
+  ];
+
+  for (const collection of indexedCollections) {
+    const desiredDefinitions =
+      collection === 'entitlements' || collection === 'webhook_events'
+        ? PAYMENT_OPERATIONAL_INDEXES[collection]
+        : BUSINESS_INDEXES[collection];
     const existingIndexes = await listExistingIndexes(db, collection);
     const pending: IndexDescription[] = [];
 

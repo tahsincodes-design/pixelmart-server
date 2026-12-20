@@ -7,6 +7,7 @@ import { createCorsMiddleware } from './middleware/cors.js';
 import { errorHandler } from './middleware/error-handler.js';
 import { notFoundHandler } from './middleware/not-found.js';
 import { requestContext } from './middleware/request-context.js';
+import { createPaymentWebhookRouter } from './modules/payments/payments.routes.js';
 import {
   authNoStore,
   authPathGuard,
@@ -46,6 +47,9 @@ export function createApp(): Express {
     authTokenGuard,
     toNodeHandler(getAuth()),
   );
+
+  // Stripe authenticates this endpoint with its signature over the raw body.
+  app.use('/api/v1/payments', createPaymentWebhookRouter());
 
   // Body parsing with a bounded payload size.
   app.use(express.json({ limit: '1mb' }));

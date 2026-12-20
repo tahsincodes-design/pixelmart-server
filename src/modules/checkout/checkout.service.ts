@@ -225,6 +225,8 @@ export function createCheckoutService(
     const now = new Date();
     const payment: StoredPayment = {
       _id: new ObjectId(),
+      provider: 'stripe',
+      method: 'checkout',
       orderId: order._id,
       buyerId: order.buyerId,
       amountMinor: order.totalMinor,
@@ -561,6 +563,11 @@ export function createCheckoutService(
       orderNumber: makeOrderNumber(now),
       status: 'pending',
       items,
+      cartSnapshot: cart.map(({ productId, cartItemId, addedAt }) => ({
+        productId,
+        cartItemId,
+        addedAt,
+      })),
       totalMinor: totalFor(items),
       currency: env.marketplaceCurrency,
       checkoutIdempotencyKeyHash: idempotencyKeyHash,

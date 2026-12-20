@@ -2,6 +2,7 @@ import { ObjectId, type Db, type Document } from 'mongodb';
 
 export interface StoredCartItem {
   productId: ObjectId;
+  cartItemId?: ObjectId;
   quantity: 1;
   addedAt: Date;
 }
@@ -69,7 +70,7 @@ export async function addCartProduct(
                     {
                       $concatArrays: [
                         { $ifNull: ['$cart.items', []] },
-                        [{ productId, quantity: 1, addedAt }],
+                        [{ productId, cartItemId: new ObjectId(), quantity: 1, addedAt }],
                       ],
                     },
                   ],

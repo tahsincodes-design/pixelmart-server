@@ -3,7 +3,7 @@
   "info": {
     "title": "PixelMart API",
     "version": "0.1.0",
-    "description": "Server API contract generated from Zod schemas. Covers authenticated carts, the public catalog, Admin product/category governance and Seller product management routes."
+    "description": "Server API contract generated from Zod schemas. Covers authenticated carts, checkout payment status, the public catalog, Admin product/category governance and Seller product management routes."
   },
   "tags": [
     {
@@ -21,6 +21,10 @@
     {
       "name": "Checkout",
       "description": "Server-priced Stripe Checkout initiation."
+    },
+    {
+      "name": "Orders",
+      "description": "Buyer-scoped payment and fulfillment status."
     },
     {
       "name": "Admin Products",
@@ -736,6 +740,92 @@
           },
           "503": {
             "description": "Stripe is unavailable or not configured.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/orders/{id}/payment-status": {
+      "get": {
+        "operationId": "getOrderPaymentStatus",
+        "tags": [
+          "Orders"
+        ],
+        "summary": "Read the authenticated buyer’s payment and fulfillment status",
+        "description": "Returns live server-side payment and entitlement state for an order owned by the authenticated buyer. Browser return parameters never change payment state.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-f\\d]{24}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Current order payment and fulfillment status.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/OrderStatus"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid order id.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Buyer or Seller role required, or account blocked.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Order not found for the authenticated buyer.",
             "content": {
               "application/json": {
                 "schema": {
@@ -3216,6 +3306,85 @@
           "currency",
           "checkoutUrl",
           "expiresAt"
+        ],
+        "additionalProperties": false
+      },
+      "OrderStatus": {
+        "type": "object",
+        "properties": {
+          "orderId": {
+            "type": "string"
+          },
+          "orderNumber": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "paid",
+              "failed",
+              "expired"
+            ]
+          },
+          "paymentStatus": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "pending",
+                  "paid",
+                  "failed",
+                  "expired"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "fulfillmentStatus": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "fulfilled"
+            ]
+          },
+          "fulfilled": {
+            "type": "boolean"
+          },
+          "amountMinor": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "currency": {
+            "type": "string",
+            "pattern": "^[A-Z]{3}$"
+          },
+          "paidAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "orderId",
+          "orderNumber",
+          "status",
+          "paymentStatus",
+          "fulfillmentStatus",
+          "fulfilled",
+          "amountMinor",
+          "currency",
+          "paidAt"
         ],
         "additionalProperties": false
       },

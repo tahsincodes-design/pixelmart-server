@@ -74,6 +74,12 @@ function makeDb(options: {
   const owned = options.owned ?? [];
   const orders: StoredOrder[] = [];
   const payments: StoredPayment[] = [];
+  const cartItems = cartIds.map((productId) => ({
+    productId,
+    cartItemId: new ObjectId(),
+    quantity: 1 as const,
+    addedAt: new Date('2026-01-01T00:00:00.000Z'),
+  }));
   const state = { cleared: 0 };
 
   const db = {
@@ -83,10 +89,7 @@ function makeDb(options: {
           findOne: async () => ({
             _id: BUYER_ID,
             cart: {
-              items: cartIds.map((productId) => ({
-                productId,
-                quantity: 1,
-              })),
+              items: cartItems,
             },
           }),
           updateOne: async () => {
