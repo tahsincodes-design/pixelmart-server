@@ -4,6 +4,7 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { ObjectId, type Db } from 'mongodb';
+import { Readable } from 'node:stream';
 import { AppError } from '../../shared/errors.js';
 import { validateDeliverable } from '../../integrations/storage/validate-deliverable.js';
 import {
@@ -135,6 +136,13 @@ function storageFake(options: { failPut?: boolean } = {}) {
     async delete(key) {
       objects.delete(key);
     },
+    async open(key) {
+      const body = objects.get(key);
+      if (body === undefined) {
+        throw Object.assign(new Error('File not found.'), { code: 'ENOENT' });
+      }
+      return { body: Readable.from([body]), sizeBytes: body.byteLength };
+    },
   };
   return { storage, objects };
 }
@@ -182,6 +190,13 @@ test('local private storage writes only under its private root and rejects unsaf
       await readFile(path.join(root, ...key.split('/'))),
       contents,
     );
+    const stored = await storage.open(key);
+    assert.equal(stored.sizeBytes, contents.byteLength);
+    const chunks: Buffer[] = [];
+    for await (const chunk of stored.body) {
+      chunks.push(Buffer.from(chunk));
+    }
+    assert.deepEqual(Buffer.concat(chunks), contents);
     await assert.rejects(
       storage.put('../../outside.pdf', contents, 'application/pdf', 'unused'),
       /Invalid private storage key/,

@@ -51,7 +51,14 @@ export interface StoredOrderEntitlement extends Document {
   buyerId: ObjectId;
   orderItemId: ObjectId;
   productId: ObjectId;
+  sellerId: ObjectId;
+  productVersion: number;
   status: string;
+}
+
+export interface StoredDownloadEntitlement extends StoredOrderEntitlement {
+  sellerId: ObjectId;
+  productVersion: number;
 }
 
 const ORDER_READ_PROJECTION = {
@@ -77,6 +84,8 @@ const ENTITLEMENT_READ_PROJECTION = {
   buyerId: 1,
   orderItemId: 1,
   productId: 1,
+  sellerId: 1,
+  productVersion: 1,
   status: 1,
 } as const;
 
@@ -164,6 +173,28 @@ export async function findOrderEntitlements(
       { projection: ENTITLEMENT_READ_PROJECTION },
     )
     .toArray();
+}
+
+export async function findActiveProductEntitlement(
+  db: Db,
+  buyerId: ObjectId,
+  productId: ObjectId,
+): Promise<StoredDownloadEntitlement | null> {
+  return db.collection<StoredDownloadEntitlement>('entitlements').findOne(
+    { buyerId, productId, status: 'active' },
+    {
+      projection: {
+        _id: 0,
+        buyerId: 1,
+        orderId: 1,
+        orderItemId: 1,
+        productId: 1,
+        sellerId: 1,
+        productVersion: 1,
+        status: 1,
+      },
+    },
+  );
 }
 
 interface UserDocument extends Document {

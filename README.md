@@ -56,6 +56,14 @@ Provide either a workload role or the server-only `S3_ACCESS_KEY_ID` and
 `S3_SECRET_ACCESS_KEY` pair with object read/write/delete scope. Never put these
 values in the client environment. `PUT /api/v1/seller/products/:id/deliverable`
 accepts one PDF, JPEG, PNG, WebP, MP3, MP4 or WebM file up to 50 MiB by default.
+`GET /api/v1/downloads/:productId` streams private files through the API after
+checking the signed-in Buyer or Seller's active entitlement, paid order and
+payment, matching order item, and exact approved product version. The endpoint
+does not return storage keys or URLs. The API process needs read access to
+private objects in addition to the upload/delete permissions above. Downloads
+are limited to 30 requests per user per minute per API process; deployments
+with multiple API replicas should also enforce a shared rate limit at the
+gateway or another distributed limiter.
 
 Auth routes are served at `/api/auth/*`. Email/password registration enforces 6–128 character passwords containing at least one uppercase and one lowercase letter; role and account governance fields are server-managed. Email verification and password recovery routes are disabled. The JWT plugin publishes keys at `/api/auth/jwks` and issues session-bound tokens at `GET /api/auth/token`.
 

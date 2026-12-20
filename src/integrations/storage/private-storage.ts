@@ -1,8 +1,10 @@
 import { randomUUID } from 'node:crypto';
-import { mkdir, open, realpath, rename, rm } from 'node:fs/promises';
+import { mkdir, open, realpath, rename, rm, stat } from 'node:fs/promises';
 import path from 'node:path';
+import { Readable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 import {
+  GetObjectCommand,
   DeleteObjectCommand,
   PutObjectCommand,
   S3Client,
@@ -17,6 +19,7 @@ export interface PrivateStorage {
     checksumSha256: string,
   ): Promise<void>;
   delete(key: string): Promise<void>;
+  open(key: string): Promise<{ body: Readable; sizeBytes: number }>;
 }
 
 const serverRoot = path.resolve(
@@ -95,6 +98,22 @@ function createS3Storage(): PrivateStorage {
       assertSafeKey(key);
       await client.send(new DeleteObjectCommand({ Bucket: bucket, Key: key }));
     },
+    async open(key) {
+      assertSafeKey(key);
+      const result = await client.send(
+        new GetObjectCommand({ Bucket: bucket, Key: key }),
+      );
+      if (
+        result.Body === undefined ||
+        typeof result.ContentLength !== 'number'
+      ) {
+        throw new Error('Private S3 object did not return a readable body.');
+      }
+      return {
+        body: Readable.fromWeb(result.Body.transformToWebStream()),
+        sizeBytes: result.ContentLength,
+      };
+    },
   };
 }
 
@@ -140,6 +159,38 @@ export function createLocalPrivateStorage(rootDirectory: string): PrivateStorage
     async delete(key) {
       const target = await getPrivatePath(key, false);
       await rm(target, { force: true });
+    },
+    async open(key) {
+      const target = await getPrivatePath(key, false);
+      const root = await realpath(configuredRoot);
+      const handle = await open(target, 'r');
+      try {
+        const [openedStats, resolvedTarget] = await Promise.all([
+          handle.stat(),
+          realpath(target),
+        ]);
+        if (
+          !openedStats.isFile() ||
+          !isWithin(root, resolvedTarget) ||
+          resolvedTarget === root
+        ) {
+          throw new Error('Private storage target is not a regular file.');
+        }
+        const resolvedStats = await stat(resolvedTarget);
+        if (
+          openedStats.dev !== resolvedStats.dev ||
+          openedStats.ino !== resolvedStats.ino
+        ) {
+          throw new Error('Private storage target changed while opening.');
+        }
+        return {
+          body: handle.createReadStream({ autoClose: true }),
+          sizeBytes: openedStats.size,
+        };
+      } catch (error) {
+        await handle.close();
+        throw error;
+      }
     },
   };
 }

@@ -11,12 +11,14 @@ export const orderListQuerySchema = z.strictObject({
 });
 
 export const orderItemSnapshotSchema = z.strictObject({
+  productId: z.string().regex(/^[a-f\d]{24}$/i),
   productSlug: z.string(),
   title: z.string(),
   quantity: z.number().int().positive(),
   unitPriceMinor: z.number().int().nonnegative(),
   lineTotalMinor: z.number().int().nonnegative(),
   currency: z.string().regex(/^[A-Z]{3}$/),
+  downloadAvailable: z.boolean(),
 });
 
 export const orderSchema = z.strictObject({

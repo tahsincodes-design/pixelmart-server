@@ -60,12 +60,25 @@ function toOrderView(
     fulfillmentStatus: fulfilled ? 'fulfilled' : 'pending',
     fulfilled,
     items: order.items.map((item) => ({
+      productId: item.productId,
       productSlug: item.productSlug,
       title: item.title,
       quantity: item.quantity,
       unitPriceMinor: item.unitPriceMinor,
       lineTotalMinor: item.lineTotalMinor,
       currency: item.currency,
+      downloadAvailable:
+        order.status === 'paid' &&
+        payment?.status === 'paid' &&
+        entitlements.some(
+          (entitlement) =>
+            entitlement.orderId.equals(order._id) &&
+            entitlement.buyerId.equals(order.buyerId) &&
+            entitlement.orderItemId.toHexString() === item._id &&
+            entitlement.productId.toHexString() === item.productId &&
+            entitlement.sellerId.toHexString() === item.sellerId &&
+            entitlement.productVersion === item.productVersion,
+        ),
     })),
     subtotalMinor: order.items.reduce(
       (subtotal, item) => subtotal + item.lineTotalMinor,

@@ -92,6 +92,8 @@ function makeDatabase() {
       buyerId: BUYER_ID,
       orderItemId: new ObjectId(paidItem._id),
       productId: PRODUCT_ID,
+      sellerId: new ObjectId(paidItem.sellerId),
+      productVersion: paidItem.productVersion,
       status: 'active',
     },
   ];
@@ -299,12 +301,14 @@ test('order details use immutable safe snapshots and hide internal payment field
     assert.equal(body.data.subtotalMinor, 2450);
     assert.equal(body.data.totalMinor, 2450);
     assert.deepEqual(body.data.items[0], {
+      productId: PRODUCT_ID.toHexString(),
       productSlug: 'editorial-ui-kit',
       title: 'Editorial UI Kit',
       quantity: 1,
       unitPriceMinor: 2450,
       lineTotalMinor: 2450,
       currency: 'USD',
+      downloadAvailable: true,
     });
     assert.equal('buyerId' in body.data, false);
     assert.equal('checkoutIdempotencyKeyHash' in body.data, false);
@@ -354,11 +358,17 @@ test('pending and failed orders are not marked as fulfilled purchases', async ()
         { headers: { 'x-user-id': BUYER_ID.toHexString() } },
       );
       const body = (await response.json()) as {
-        data: { status: string; paymentStatus: string; fulfilled: boolean };
+        data: {
+          status: string;
+          paymentStatus: string;
+          fulfilled: boolean;
+          items: Array<{ downloadAvailable: boolean }>;
+        };
       };
       assert.equal(body.data.status, status);
       assert.equal(body.data.paymentStatus, status);
       assert.equal(body.data.fulfilled, false);
+      assert.equal(body.data.items[0]?.downloadAvailable, false);
     }
   } finally {
     await surface.close();

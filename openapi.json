@@ -27,6 +27,10 @@
       "description": "Buyer-owned order snapshots, payment status and fulfillment state."
     },
     {
+      "name": "Downloads",
+      "description": "Authenticated, entitlement-checked private product downloads."
+    },
+    {
       "name": "Admin Products",
       "description": "Admin-only product moderation and publication decisions."
     },
@@ -1018,6 +1022,113 @@
           },
           "404": {
             "description": "Order not found for the authenticated buyer.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/downloads/{productId}": {
+      "get": {
+        "operationId": "downloadEntitledProduct",
+        "tags": [
+          "Downloads"
+        ],
+        "summary": "Stream an entitled product deliverable",
+        "description": "Streams the approved deliverable version associated with the authenticated Buyer or Seller account’s active entitlement. Private storage keys and storage URLs are never returned.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "productId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-f\\d]{24}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Private product file streamed as an attachment.",
+            "headers": {
+              "Content-Disposition": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "Safe attachment filename."
+              }
+            },
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid product id.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Buyer or Seller role required, or account blocked.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No valid paid entitlement or approved file exists.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Download rate limit exceeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Private storage is temporarily unavailable.",
             "content": {
               "application/json": {
                 "schema": {
@@ -3550,6 +3661,10 @@
             "items": {
               "type": "object",
               "properties": {
+                "productId": {
+                  "type": "string",
+                  "pattern": "^[a-f\\d]{24}$"
+                },
                 "productSlug": {
                   "type": "string"
                 },
@@ -3574,15 +3689,20 @@
                 "currency": {
                   "type": "string",
                   "pattern": "^[A-Z]{3}$"
+                },
+                "downloadAvailable": {
+                  "type": "boolean"
                 }
               },
               "required": [
+                "productId",
                 "productSlug",
                 "title",
                 "quantity",
                 "unitPriceMinor",
                 "lineTotalMinor",
-                "currency"
+                "currency",
+                "downloadAvailable"
               ],
               "additionalProperties": false
             }

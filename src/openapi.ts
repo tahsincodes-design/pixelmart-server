@@ -29,6 +29,7 @@ import {
 } from './modules/cart/cart.validator.js';
 import { checkoutSessionSchema } from './modules/checkout/checkout.dto.js';
 import { checkoutBodySchema } from './modules/checkout/checkout.validator.js';
+import { downloadProductIdParamsSchema } from './modules/downloads/downloads.dto.js';
 import {
   orderIdParamsSchema,
   orderListQuerySchema,
@@ -195,6 +196,10 @@ export function buildOpenApiDocument(): JsonObject {
       {
         name: 'Orders',
         description: 'Buyer-owned order snapshots, payment status and fulfillment state.',
+      },
+      {
+        name: 'Downloads',
+        description: 'Authenticated, entitlement-checked private product downloads.',
       },
       {
         name: 'Admin Products',
@@ -404,6 +409,42 @@ export function buildOpenApiDocument(): JsonObject {
             '401': errorResponse('Authentication required.'),
             '403': errorResponse('Buyer or Seller role required, or account blocked.'),
             '404': errorResponse('Order not found for the authenticated buyer.'),
+          },
+        },
+      },
+      '/api/v1/downloads/{productId}': {
+        get: {
+          operationId: 'downloadEntitledProduct',
+          tags: ['Downloads'],
+          summary: 'Stream an entitled product deliverable',
+          description:
+            'Streams the approved deliverable version associated with the authenticated Buyer or Seller account’s active entitlement. Private storage keys and storage URLs are never returned.',
+          ...securityMetadata([{ bearerAuth: [] }]),
+          parameters: parametersFromObjectSchema(
+            downloadProductIdParamsSchema,
+            'path',
+          ),
+          responses: {
+            '200': {
+              description: 'Private product file streamed as an attachment.',
+              headers: {
+                'Content-Disposition': {
+                  schema: { type: 'string' },
+                  description: 'Safe attachment filename.',
+                },
+              },
+              content: {
+                'application/octet-stream': {
+                  schema: { type: 'string', format: 'binary' },
+                },
+              },
+            },
+            '400': errorResponse('Invalid product id.'),
+            '401': errorResponse('Authentication required.'),
+            '403': errorResponse('Buyer or Seller role required, or account blocked.'),
+            '404': errorResponse('No valid paid entitlement or approved file exists.'),
+            '429': errorResponse('Download rate limit exceeded.'),
+            '503': errorResponse('Private storage is temporarily unavailable.'),
           },
         },
       },

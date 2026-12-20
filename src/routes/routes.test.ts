@@ -26,6 +26,7 @@ test('OpenAPI 3.1 contract covers orders, checkout, catalog, governance and sell
     '/api/v1/cart/items/{productId}',
     '/api/v1/categories',
     '/api/v1/checkout/sessions',
+    '/api/v1/downloads/{productId}',
     '/api/v1/orders',
     '/api/v1/orders/{id}',
     '/api/v1/orders/{id}/payment-status',
@@ -123,6 +124,7 @@ test('GET /api/v1/openapi.json serves the read-only contract in non-production',
     assert.ok('/api/v1/admin/products/{id}/moderation' in body.paths);
     assert.ok('/api/v1/seller/products/{id}/submit' in body.paths);
     assert.ok('/api/v1/seller/products/{id}/deliverable' in body.paths);
+    assert.ok('/api/v1/downloads/{productId}' in body.paths);
   } finally {
     await new Promise<void>((resolve, reject) => {
       server.close((error) => (error ? reject(error) : resolve()));

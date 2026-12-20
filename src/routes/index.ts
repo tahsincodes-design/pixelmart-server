@@ -15,6 +15,7 @@ import { createCartService } from '../modules/cart/cart.service.js';
 import { createCheckoutRouter } from '../modules/checkout/checkout.routes.js';
 import { createCheckoutService } from '../modules/checkout/checkout.service.js';
 import { createOrdersRouter } from '../modules/orders/orders.routes.js';
+import { createDownloadsRouter } from '../modules/downloads/downloads.routes.js';
 import { createAdminProductsRouter } from '../modules/admin-products/admin-products.routes.js';
 import { createAdminProductsService } from '../modules/admin-products/admin-products.service.js';
 import { createSellerProductsRouter } from '../modules/seller-products/seller-products.routes.js';
@@ -61,6 +62,7 @@ export function createApiV1Router(dependencies: ApiV1RouterDependencies = {}): R
   router.use('/cart', createCartRouter(getCartService));
   router.use('/checkout', createCheckoutRouter(getCheckoutService));
   router.use('/orders', createOrdersRouter({ getDatabase: resolveDatabase }));
+  router.use('/downloads', createDownloadsRouter({ getDatabase: resolveDatabase }));
   router.use(
     '/seller/products',
     createSellerProductsRouter(getSellerProductsService),
