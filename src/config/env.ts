@@ -192,6 +192,12 @@ const envSchema = z
     NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
     PORT: z.coerce.number().int().min(1).max(65_535).default(4000),
     TRUST_PROXY_HOPS: z.coerce.number().int().min(0).max(10).default(0),
+    MARKETPLACE_CURRENCY: z
+      .string()
+      .trim()
+      .toUpperCase()
+      .regex(/^[A-Z]{3}$/, 'MARKETPLACE_CURRENCY must be a three-letter currency code.')
+      .default('USD'),
     TRUSTED_ORIGINS: trustedOriginsSchema,
     MONGODB_URI: mongodbUriSchema,
     DB_NAME: databaseNameSchema,
@@ -310,6 +316,7 @@ export const env = Object.freeze({
   isProduction: parsed.data.NODE_ENV === 'production',
   port: parsed.data.PORT,
   trustProxyHops: parsed.data.TRUST_PROXY_HOPS,
+  marketplaceCurrency: parsed.data.MARKETPLACE_CURRENCY,
   trustedOrigins: parsed.data.TRUSTED_ORIGINS,
   mongodbUri: parsed.data.MONGODB_URI,
   dbName: parsed.data.DB_NAME,

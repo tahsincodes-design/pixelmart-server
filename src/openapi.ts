@@ -20,6 +20,16 @@ import {
   catalogListQuerySchema,
   productSlugParamsSchema,
 } from './modules/catalog/catalog.validator.js';
+import { sellerProductSchema } from './modules/seller-products/seller-products.dto.js';
+import {
+  archiveSellerProductBodySchema,
+  createSellerProductBodySchema,
+  sellerProductIdParamsSchema,
+  sellerProductListQuerySchema,
+  submitSellerProductBodySchema,
+  unpublishSellerProductBodySchema,
+  updateSellerProductBodySchema,
+} from './modules/seller-products/seller-products.validator.js';
 
 type JsonObject = Record<string, unknown>;
 
@@ -146,7 +156,7 @@ function securityMetadata(security: JsonObject[]): { security: JsonObject[] } {
 }
 
 /**
- * Builds the OpenAPI 3.1 contract for the M5 category and catalog routes from
+ * Builds the OpenAPI 3.1 contract for category, catalog and seller-product routes from
  * the module Zod validators and DTO schemas (docs/architecture.md §9.5).
  */
 export function buildOpenApiDocument(): JsonObject {
@@ -156,7 +166,7 @@ export function buildOpenApiDocument(): JsonObject {
       title: 'PixelMart API',
       version: '0.1.0',
       description:
-        'Server API contract generated from Zod schemas. Covers the M5 public catalog and Admin category routes.',
+        'Server API contract generated from Zod schemas. Covers the public catalog, Admin category governance and Seller product management routes.',
     },
     tags: [
       { name: 'Categories', description: 'Public active category reads.' },
@@ -164,6 +174,10 @@ export function buildOpenApiDocument(): JsonObject {
       {
         name: 'Admin Categories',
         description: 'Admin-only category governance.',
+      },
+      {
+        name: 'Seller Products',
+        description: 'Seller-owned product management and lifecycle actions.',
       },
     ],
     paths: {
@@ -217,6 +231,133 @@ export function buildOpenApiDocument(): JsonObject {
             '200': response('Public product detail.', singleEnvelope('PublicProductDetail')),
             '400': errorResponse('Invalid product slug.'),
             '404': errorResponse('Product not found or not public.'),
+          },
+        },
+      },
+      '/api/v1/seller/products': {
+        get: {
+          operationId: 'listSellerProducts',
+          tags: ['Seller Products'],
+          summary: "List the authenticated seller's products",
+          description:
+            'Returns non-deleted products scoped to the current Seller, optionally filtered by status and title/slug query.',
+          ...securityMetadata([{ bearerAuth: [] }]),
+          parameters: parametersFromObjectSchema(sellerProductListQuerySchema, 'query'),
+          responses: {
+            '200': response('Seller-owned products.', collectionEnvelope('SellerProduct')),
+            '400': errorResponse('Invalid list query.'),
+            '401': errorResponse('Authentication required.'),
+            '403': errorResponse('Seller role required or account blocked.'),
+          },
+        },
+        post: {
+          operationId: 'createSellerProduct',
+          tags: ['Seller Products'],
+          summary: 'Create a product draft',
+          description:
+            'Creates an unpublished draft. Seller ownership, moderation state and the deployment currency are assigned by the server. Product submission requires an uploaded private deliverable.',
+          ...securityMetadata([{ bearerAuth: [] }]),
+          requestBody: requestBody(createSellerProductBodySchema),
+          responses: {
+            '201': response('Created product draft.', singleEnvelope('SellerProduct')),
+            '400': errorResponse('Invalid product input or inactive category.'),
+            '401': errorResponse('Authentication required.'),
+            '403': errorResponse('Seller role required or account blocked.'),
+            '409': errorResponse('Product slug already exists.'),
+          },
+        },
+      },
+      '/api/v1/seller/products/{id}': {
+        get: {
+          operationId: 'getSellerProduct',
+          tags: ['Seller Products'],
+          summary: 'Get an owned product for editing',
+          ...securityMetadata([{ bearerAuth: [] }]),
+          parameters: parametersFromObjectSchema(sellerProductIdParamsSchema, 'path'),
+          responses: {
+            '200': response('Seller product.', singleEnvelope('SellerProduct')),
+            '400': errorResponse('Invalid product id.'),
+            '401': errorResponse('Authentication required.'),
+            '403': errorResponse('Seller role required or account blocked.'),
+            '404': errorResponse('Product not found.'),
+          },
+        },
+        patch: {
+          operationId: 'updateSellerProduct',
+          tags: ['Seller Products'],
+          summary: 'Update an owned product',
+          description:
+            'Updates only whitelisted listing fields. Editing an approved product moves it to pending review and hides it from the public catalog.',
+          ...securityMetadata([{ bearerAuth: [] }]),
+          parameters: parametersFromObjectSchema(sellerProductIdParamsSchema, 'path'),
+          requestBody: requestBody(updateSellerProductBodySchema),
+          responses: {
+            '200': response('Updated seller product.', singleEnvelope('SellerProduct')),
+            '400': errorResponse('Invalid product id or input.'),
+            '401': errorResponse('Authentication required.'),
+            '403': errorResponse('Seller role required or account blocked.'),
+            '404': errorResponse('Product not found.'),
+            '409': errorResponse('Product state or slug conflict.'),
+          },
+        },
+      },
+      '/api/v1/seller/products/{id}/submit': {
+        post: {
+          operationId: 'submitSellerProduct',
+          tags: ['Seller Products'],
+          summary: 'Submit an eligible product for review',
+          description:
+            'Moves an owned draft, rejected product or unpublished approved product to pending review. Requires an active category, preview image and private deliverable. Sellers cannot approve their own products.',
+          ...securityMetadata([{ bearerAuth: [] }]),
+          parameters: parametersFromObjectSchema(sellerProductIdParamsSchema, 'path'),
+          requestBody: { ...requestBody(submitSellerProductBodySchema), required: false },
+          responses: {
+            '200': response('Product submitted for review.', singleEnvelope('SellerProduct')),
+            '400': errorResponse('Invalid product id or submission prerequisites.'),
+            '401': errorResponse('Authentication required.'),
+            '403': errorResponse('Seller role required or account blocked.'),
+            '404': errorResponse('Product not found.'),
+            '409': errorResponse('Product state or submission prerequisite conflict.'),
+          },
+        },
+      },
+      '/api/v1/seller/products/{id}/unpublish': {
+        post: {
+          operationId: 'unpublishSellerProduct',
+          tags: ['Seller Products'],
+          summary: 'Unpublish an owned product',
+          description:
+            'Unpublishes a currently published approved product without revoking existing buyer entitlements.',
+          ...securityMetadata([{ bearerAuth: [] }]),
+          parameters: parametersFromObjectSchema(sellerProductIdParamsSchema, 'path'),
+          requestBody: { ...requestBody(unpublishSellerProductBodySchema), required: false },
+          responses: {
+            '200': response('Unpublished product.', singleEnvelope('SellerProduct')),
+            '400': errorResponse('Invalid product id or reason.'),
+            '401': errorResponse('Authentication required.'),
+            '403': errorResponse('Seller role required or account blocked.'),
+            '404': errorResponse('Product not found.'),
+            '409': errorResponse('Product is not currently published and approved.'),
+          },
+        },
+      },
+      '/api/v1/seller/products/{id}/archive': {
+        post: {
+          operationId: 'archiveSellerProduct',
+          tags: ['Seller Products'],
+          summary: 'Archive an owned product',
+          description:
+            'Archives a product without soft-deleting it or removing existing buyer entitlements.',
+          ...securityMetadata([{ bearerAuth: [] }]),
+          parameters: parametersFromObjectSchema(sellerProductIdParamsSchema, 'path'),
+          requestBody: { ...requestBody(archiveSellerProductBodySchema), required: false },
+          responses: {
+            '200': response('Archived product.', singleEnvelope('SellerProduct')),
+            '400': errorResponse('Invalid product id or reason.'),
+            '401': errorResponse('Authentication required.'),
+            '403': errorResponse('Seller role required or account blocked.'),
+            '404': errorResponse('Product not found.'),
+            '409': errorResponse('Product is already archived.'),
           },
         },
       },
@@ -305,6 +446,7 @@ export function buildOpenApiDocument(): JsonObject {
         PreviewMedia: jsonSchema(previewMediaSchema, 'output'),
         PublicProductCard: jsonSchema(publicProductCardSchema, 'output'),
         PublicProductDetail: jsonSchema(publicProductDetailSchema, 'output'),
+        SellerProduct: jsonSchema(sellerProductSchema, 'output'),
         PaginationMeta: jsonSchema(paginationMetaSchema, 'output'),
         ErrorEnvelope: jsonSchema(errorEnvelopeSchema, 'output'),
       },

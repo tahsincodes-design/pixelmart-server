@@ -10,6 +10,8 @@ import {
 import { createCategoriesService } from '../modules/categories/categories.service.js';
 import { createCatalogRouter } from '../modules/catalog/catalog.routes.js';
 import { createCatalogService } from '../modules/catalog/catalog.service.js';
+import { createSellerProductsRouter } from '../modules/seller-products/seller-products.routes.js';
+import { createSellerProductsService } from '../modules/seller-products/seller-products.service.js';
 import { buildOpenApiDocument } from '../openapi.js';
 import { setNoStore } from '../shared/http.js';
 
@@ -27,6 +29,8 @@ export function createApiV1Router(dependencies: ApiV1RouterDependencies = {}): R
   const resolveDatabase = dependencies.getDatabase ?? getDatabase;
   const getCategoriesService = () => createCategoriesService(resolveDatabase());
   const getCatalogService = () => createCatalogService(resolveDatabase());
+  const getSellerProductsService = () =>
+    createSellerProductsService(resolveDatabase());
 
   const router = Router();
 
@@ -43,6 +47,10 @@ export function createApiV1Router(dependencies: ApiV1RouterDependencies = {}): R
   router.use(
     '/products',
     createCatalogRouter(getCatalogService, dependencies.optionalViewer),
+  );
+  router.use(
+    '/seller/products',
+    createSellerProductsRouter(getSellerProductsService),
   );
 
   // Admin category governance: authenticated, unblocked Admin only.

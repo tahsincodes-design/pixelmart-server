@@ -7,6 +7,7 @@ export type ErrorCode =
   | 'ACCOUNT_BLOCKED'
   | 'NOT_FOUND'
   | 'CONFLICT'
+  | 'INVALID_STATE'
   | 'CATEGORY_IN_USE'
   | 'RATE_LIMITED'
   | 'INTERNAL_ERROR'

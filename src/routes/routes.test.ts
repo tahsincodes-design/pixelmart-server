@@ -11,7 +11,7 @@ import { requestContext } from '../middleware/request-context.js';
 import { buildOpenApiDocument } from '../openapi.js';
 import { createApiV1Router } from './index.js';
 
-test('OpenAPI 3.1 contract covers M5 routes and matches the checked-in artifact', async () => {
+test('OpenAPI 3.1 contract covers catalog, categories and seller products', async () => {
   const document = buildOpenApiDocument();
   assert.equal(document.openapi, '3.1.0');
 
@@ -22,6 +22,11 @@ test('OpenAPI 3.1 contract covers M5 routes and matches the checked-in artifact'
     '/api/v1/categories',
     '/api/v1/products',
     '/api/v1/products/{slug}',
+    '/api/v1/seller/products',
+    '/api/v1/seller/products/{id}',
+    '/api/v1/seller/products/{id}/archive',
+    '/api/v1/seller/products/{id}/submit',
+    '/api/v1/seller/products/{id}/unpublish',
   ]);
   assert.deepEqual(Object.keys(paths['/api/v1/admin/categories'] ?? {}).sort(), [
     'get',
@@ -44,6 +49,7 @@ test('OpenAPI 3.1 contract covers M5 routes and matches the checked-in artifact'
     'PreviewMedia',
     'PublicProductCard',
     'PublicProductDetail',
+    'SellerProduct',
   ]) {
     assert.ok(name in components.schemas, `Missing schema ${name}`);
   }
@@ -93,6 +99,7 @@ test('GET /api/v1/openapi.json serves the read-only contract in non-production',
     assert.equal(body.openapi, '3.1.0');
     assert.ok('/api/v1/products' in body.paths);
     assert.ok('/api/v1/admin/categories/{id}' in body.paths);
+    assert.ok('/api/v1/seller/products/{id}/submit' in body.paths);
   } finally {
     await new Promise<void>((resolve, reject) => {
       server.close((error) => (error ? reject(error) : resolve()));
