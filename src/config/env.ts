@@ -1,6 +1,7 @@
 import 'dotenv/config';
 import { ConnectionString } from 'mongodb-connection-string-url';
 import { z } from 'zod';
+import { DEFAULT_DELIVERABLE_MIME_TYPES, SUPPORTED_DELIVERABLE_TYPES } from '../integrations/storage/upload-types.js';
 
 /**
  * Parses a single allowlisted browser origin.
@@ -186,6 +187,24 @@ const googleClientSecretSchema = z.preprocess(
   emptyToUndefined,
   z.string().trim().min(1).max(512).optional(),
 );
+const optionalStorageString = (max: number) =>
+  z.preprocess(
+    emptyToUndefined,
+    z.string().trim().min(1).max(max).optional(),
+  );
+const deliverableMimeTypesSchema = z
+  .string()
+  .default(DEFAULT_DELIVERABLE_MIME_TYPES.join(','))
+  .transform((value) => value.split(',').map((entry) => entry.trim()))
+  .superRefine((value, ctx) => {
+    const supported = new Set(Object.keys(SUPPORTED_DELIVERABLE_TYPES));
+    if (value.length === 0 || value.some((entry) => !supported.has(entry))) {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'UPLOAD_ALLOWED_MIME_TYPES must contain only supported deliverable MIME types.',
+      });
+    }
+  });
 
 const envSchema = z
   .object({
@@ -241,7 +260,26 @@ const envSchema = z
 
     GOOGLE_CLIENT_ID: googleClientIdSchema,
     GOOGLE_CLIENT_SECRET: googleClientSecretSchema,
-
+    STORAGE_DRIVER: z.enum(['local', 's3']).default('local'),
+    STORAGE_LOCAL_ROOT: optionalStorageString(2048),
+    S3_ENDPOINT: optionalStorageString(2048).superRefine((value, ctx) => {
+      if (value === undefined) return;
+      const url = parseHttpUrl(value);
+      if (url === null) {
+        ctx.addIssue({
+          code: 'custom',
+          message: 'S3_ENDPOINT must be an absolute http(s) URL without credentials, query or hash.',
+        });
+      }
+    }),
+    S3_REGION: z.string().trim().min(1).max(64).default('us-east-1'),
+    S3_BUCKET_PRIVATE: optionalStorageString(255),
+    S3_ACCESS_KEY_ID: optionalStorageString(256),
+    S3_SECRET_ACCESS_KEY: optionalStorageString(512),
+    UPLOAD_MAX_BYTES: z.coerce.number().int().min(1_024).max(104_857_600).default(52_428_800),
+    UPLOAD_ALLOWED_MIME_TYPES: deliverableMimeTypesSchema,
+    UPLOAD_RATE_LIMIT_WINDOW_SECONDS: z.coerce.number().int().min(1).max(3_600).default(60),
+    UPLOAD_RATE_LIMIT_MAX: z.coerce.number().int().min(1).max(1_000).default(10),
     AUTH_RATE_LIMIT_ENABLED: z.preprocess(emptyToUndefined, booleanStringSchema.optional()),
     AUTH_RATE_LIMIT_WINDOW_SECONDS: z.coerce.number().int().min(1).max(3_600).default(60),
     AUTH_RATE_LIMIT_MAX: z.coerce.number().int().min(1).max(10_000).default(60),
@@ -295,6 +333,41 @@ const envSchema = z
         message: 'SESSION_UPDATE_AGE_SECONDS must not exceed SESSION_EXPIRES_IN_SECONDS.',
       });
     }
+    if (data.NODE_ENV === 'production' && data.STORAGE_DRIVER !== 's3') {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['STORAGE_DRIVER'],
+        message: 'Production requires STORAGE_DRIVER=s3.',
+      });
+    }
+    if (data.STORAGE_DRIVER === 's3' && data.S3_BUCKET_PRIVATE === undefined) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['S3_BUCKET_PRIVATE'],
+        message: 'S3_BUCKET_PRIVATE is required when STORAGE_DRIVER=s3.',
+      });
+    }
+    if (
+      (data.S3_ACCESS_KEY_ID === undefined) !==
+      (data.S3_SECRET_ACCESS_KEY === undefined)
+    ) {
+      ctx.addIssue({
+        code: 'custom',
+        path: [data.S3_ACCESS_KEY_ID === undefined ? 'S3_ACCESS_KEY_ID' : 'S3_SECRET_ACCESS_KEY'],
+        message: 'S3_ACCESS_KEY_ID and S3_SECRET_ACCESS_KEY must be configured together.',
+      });
+    }
+    if (
+      data.NODE_ENV === 'production' &&
+      data.S3_ENDPOINT !== undefined &&
+      new URL(data.S3_ENDPOINT).protocol !== 'https:'
+    ) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['S3_ENDPOINT'],
+        message: 'S3_ENDPOINT must use https in production.',
+      });
+    }
   });
 
 const parsed = envSchema.safeParse(process.env);
@@ -334,6 +407,17 @@ export const env = Object.freeze({
   cookieDomain: parsed.data.COOKIE_DOMAIN,
   googleClientId: parsed.data.GOOGLE_CLIENT_ID,
   googleClientSecret: parsed.data.GOOGLE_CLIENT_SECRET,
+  storageDriver: parsed.data.STORAGE_DRIVER,
+  storageLocalRoot: parsed.data.STORAGE_LOCAL_ROOT,
+  s3Endpoint: parsed.data.S3_ENDPOINT,
+  s3Region: parsed.data.S3_REGION,
+  s3BucketPrivate: parsed.data.S3_BUCKET_PRIVATE,
+  s3AccessKeyId: parsed.data.S3_ACCESS_KEY_ID,
+  s3SecretAccessKey: parsed.data.S3_SECRET_ACCESS_KEY,
+  uploadMaxBytes: parsed.data.UPLOAD_MAX_BYTES,
+  uploadAllowedMimeTypes: parsed.data.UPLOAD_ALLOWED_MIME_TYPES,
+  uploadRateLimitWindowSeconds: parsed.data.UPLOAD_RATE_LIMIT_WINDOW_SECONDS,
+  uploadRateLimitMax: parsed.data.UPLOAD_RATE_LIMIT_MAX,
   authRateLimitEnabled:
     parsed.data.AUTH_RATE_LIMIT_ENABLED ?? parsed.data.NODE_ENV === 'production',
   authRateLimitWindowSeconds: parsed.data.AUTH_RATE_LIMIT_WINDOW_SECONDS,

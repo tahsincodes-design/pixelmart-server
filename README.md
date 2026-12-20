@@ -34,6 +34,28 @@ Copy `.env.example` to `.env` and adjust values. Configuration is validated with
 | `SESSION_UPDATE_AGE_SECONDS` | No | `86400` | Sliding session refresh interval |
 | `COOKIE_DOMAIN` | No | — | Set only for an approved same-site subdomain deployment |
 | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | No | — | Optional; both must be configured to enable Google OAuth |
+| `STORAGE_DRIVER` | No | `local` | `local` for development; production must use `s3` |
+| `STORAGE_LOCAL_ROOT` | No | — | Private local directory outside both web roots; example is in `.env.example` |
+| `S3_ENDPOINT` / `S3_REGION` / `S3_BUCKET_PRIVATE` | For `s3` | — / `us-east-1` / — | S3-compatible private bucket; endpoint may be omitted for AWS S3 |
+| `S3_ACCESS_KEY_ID` / `S3_SECRET_ACCESS_KEY` | No | — | Optional as a pair when workload/instance credentials are used |
+| `UPLOAD_MAX_BYTES` | No | `52428800` | Hard upload cap (50 MiB; maximum configurable cap 100 MiB) |
+| `UPLOAD_ALLOWED_MIME_TYPES` | No | PDF, JPEG, PNG, WebP, MP3, MP4, WebM | Must be a subset of server-supported binary formats |
+| `UPLOAD_RATE_LIMIT_WINDOW_SECONDS` / `UPLOAD_RATE_LIMIT_MAX` | No | `60` / `10` | Per-seller deliverable upload attempt limit |
+
+### Private deliverable storage
+
+For local development, keep `STORAGE_DRIVER=local` and use the sample
+`STORAGE_LOCAL_ROOT=../pixelmart-private-storage`. Start the API from
+`pixelmart-server`; the directory is private, outside the client/server web
+roots, and is never exposed by a static route.
+
+For deployment, set `NODE_ENV=production` and `STORAGE_DRIVER=s3`. Create a
+private S3-compatible bucket with public access blocked and default encryption
+enabled. Supply `S3_BUCKET_PRIVATE`, `S3_REGION`, and (for R2/MinIO) `S3_ENDPOINT`.
+Provide either a workload role or the server-only `S3_ACCESS_KEY_ID` and
+`S3_SECRET_ACCESS_KEY` pair with object read/write/delete scope. Never put these
+values in the client environment. `PUT /api/v1/seller/products/:id/deliverable`
+accepts one PDF, JPEG, PNG, WebP, MP3, MP4 or WebM file up to 50 MiB by default.
 
 Auth routes are served at `/api/auth/*`. Email/password registration enforces 6–128 character passwords containing at least one uppercase and one lowercase letter; role and account governance fields are server-managed. Email verification and password recovery routes are disabled. The JWT plugin publishes keys at `/api/auth/jwks` and issues session-bound tokens at `GET /api/auth/token`.
 

@@ -9,6 +9,8 @@ export type ErrorCode =
   | 'CONFLICT'
   | 'INVALID_STATE'
   | 'CATEGORY_IN_USE'
+  | 'INVALID_FILE_TYPE'
+  | 'FILE_TOO_LARGE'
   | 'RATE_LIMITED'
   | 'INTERNAL_ERROR'
   | 'SERVICE_UNAVAILABLE';

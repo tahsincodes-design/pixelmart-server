@@ -181,3 +181,32 @@ export async function transitionSellerProduct(
     { returnDocument: 'after' },
   );
 }
+
+export async function replaceSellerProductDeliverable(
+  db: Db,
+  sellerId: ObjectId,
+  productId: ObjectId,
+  expected: Filter<SellerProductDocument>,
+  wasApproved: boolean,
+  deliverable: NonNullable<SellerProductDocument['deliverable']>,
+  updatedAt: Date,
+  moderation: SellerProductDocument['moderation'],
+): Promise<SellerProductDocument | null> {
+  return productCollection(db).findOneAndUpdate(
+    { ...ownedProductFilter(sellerId, productId), ...expected },
+    {
+      $set: {
+        deliverable,
+        updatedAt,
+        ...(wasApproved
+          ? {
+              status: 'pending_review',
+              published: false,
+              moderation,
+            }
+          : {}),
+      },
+    },
+    { returnDocument: 'after' },
+  );
+}

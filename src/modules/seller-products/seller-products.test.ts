@@ -195,6 +195,8 @@ test('seller products route requires authentication and seller role', async () =
     },
     async create() { throw new Error('not used'); },
     async get() { throw new Error('not used'); },
+    async authorizeDeliverableUpload() { throw new Error('not used'); },
+    async uploadDeliverable() { throw new Error('not used'); },
     async update() { throw new Error('not used'); },
     async submit() { throw new Error('not used'); },
     async unpublish() { throw new Error('not used'); },
@@ -225,7 +227,20 @@ test('seller products route requires authentication and seller role', async () =
 
   try {
     assert.equal((await fetch(url)).status, 401);
+    assert.equal(
+      (await fetch(`${url}/${productId.toHexString()}/deliverable`, { method: 'PUT' })).status,
+      401,
+    );
     assert.equal((await fetch(url, { headers: { 'x-test-role': 'buyer' } })).status, 403);
+    assert.equal(
+      (
+        await fetch(`${url}/${productId.toHexString()}/deliverable`, {
+          method: 'PUT',
+          headers: { 'x-test-role': 'buyer' },
+        })
+      ).status,
+      403,
+    );
     assert.equal((await fetch(url, { headers: { 'x-test-role': 'admin' } })).status, 403);
     assert.equal((await fetch(url, { headers: { 'x-test-role': 'seller' } })).status, 200);
   } finally {

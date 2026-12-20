@@ -3,6 +3,8 @@ import { validateRequest } from '../../middleware/validate.js';
 import { verifySeller, verifyToken } from '../auth/middleware.js';
 import { createSellerProductsController } from './seller-products.controller.js';
 import type { SellerProductsService } from './seller-products.service.js';
+import { receiveDeliverableFile } from './deliverable-upload.middleware.js';
+import { limitSellerDeliverableUploads } from './upload-rate-limit.middleware.js';
 import {
   archiveSellerProductBodySchema,
   createSellerProductBodySchema,
@@ -40,6 +42,14 @@ export function createSellerProductsRouter(
       body: updateSellerProductBodySchema,
     }),
     controller.update,
+  );
+  router.put(
+    '/:id/deliverable',
+    validateRequest({ params: sellerProductIdParamsSchema }),
+    limitSellerDeliverableUploads,
+    controller.authorizeDeliverableUpload,
+    receiveDeliverableFile,
+    controller.uploadDeliverable,
   );
   router.post(
     '/:id/submit',

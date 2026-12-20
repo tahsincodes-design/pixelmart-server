@@ -28,6 +28,8 @@ export interface SellerProductsController {
   submit: RequestHandler;
   unpublish: RequestHandler;
   archive: RequestHandler;
+  authorizeDeliverableUpload: RequestHandler;
+  uploadDeliverable: RequestHandler;
 }
 
 export function createSellerProductsController(
@@ -55,6 +57,42 @@ export function createSellerProductsController(
       const params = validated<SellerProductIdParams>(req, 'params');
       const product = await getService().get(requirePrincipal(req), params.id);
       res.status(200).json({ data: product });
+    },
+    async authorizeDeliverableUpload(req, _res, next) {
+      try {
+        const params = validated<SellerProductIdParams>(req, 'params');
+        await getService().authorizeDeliverableUpload(
+          requirePrincipal(req),
+          params.id,
+        );
+        next();
+      } catch (error) {
+        next(error);
+      }
+    },
+    async uploadDeliverable(req, res, next) {
+      setNoStore(res);
+      const file = req.file;
+      if (file === undefined) {
+        next(new AppError(400, 'VALIDATION_ERROR', 'Choose one file to upload.'));
+        return;
+      }
+      try {
+        const params = validated<SellerProductIdParams>(req, 'params');
+        const result = await getService().uploadDeliverable(
+          requirePrincipal(req),
+          params.id,
+          {
+            buffer: file.buffer,
+            originalname: file.originalname,
+            mimetype: file.mimetype,
+            size: file.size,
+          },
+        );
+        res.status(200).json({ data: result });
+      } catch (error) {
+        next(error);
+      }
     },
     async update(req, res) {
       setNoStore(res);

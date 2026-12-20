@@ -1,6 +1,12 @@
 import { ObjectId } from 'mongodb';
-import type { Db } from 'mongodb';
+import type { Db, Filter } from 'mongodb';
+import { createHash, randomUUID } from 'node:crypto';
 import { env } from '../../config/env.js';
+import { getPrivateStorage, type PrivateStorage } from '../../integrations/storage/private-storage.js';
+import {
+  validateDeliverable,
+  type DeliverableFileInput,
+} from '../../integrations/storage/validate-deliverable.js';
 import { AppError } from '../../shared/errors.js';
 import { buildPaginationMeta, type PaginatedResult } from '../../shared/http.js';
 import type { AuthenticatedPrincipal } from '../auth/middleware.js';
@@ -11,6 +17,7 @@ import {
   findSellerProduct,
   insertSellerProduct,
   listSellerProducts,
+  replaceSellerProductDeliverable,
   transitionSellerProduct,
   updateSellerProduct as updateSellerProductRecord,
   type SellerProductDocument,
@@ -23,6 +30,19 @@ import type {
   UpdateSellerProductBody,
   UnpublishSellerProductBody,
 } from './seller-products.validator.js';
+
+export interface DeliverableInfo {
+  originalFilename: string;
+  mimeType: string;
+  sizeBytes: number;
+  uploadedAt: string;
+}
+
+export interface DeliverableUploadResult {
+  deliverable: DeliverableInfo;
+  status: SellerProduct['status'];
+  published: boolean;
+}
 
 export interface SellerProductsService {
   list(
@@ -37,6 +57,15 @@ export interface SellerProductsService {
     principal: AuthenticatedPrincipal,
     productId: string,
   ): Promise<SellerProduct>;
+  authorizeDeliverableUpload(
+    principal: AuthenticatedPrincipal,
+    productId: string,
+  ): Promise<void>;
+  uploadDeliverable(
+    principal: AuthenticatedPrincipal,
+    productId: string,
+    file: DeliverableFileInput,
+  ): Promise<DeliverableUploadResult>;
   update(
     principal: AuthenticatedPrincipal,
     productId: string,
@@ -70,6 +99,10 @@ function assertSellerPrincipal(principal: AuthenticatedPrincipal): ObjectId {
 
 function productNotFound(): AppError {
   return new AppError(404, 'NOT_FOUND', 'The requested product was not found.');
+}
+
+function uploadStateError(): AppError {
+  return invalidState('This product cannot accept a deliverable while it is archived or under review.');
 }
 
 function invalidState(message: string): AppError {
@@ -135,7 +168,33 @@ function updateToMongo(
 export function createSellerProductsService(
   db: Db,
   currency = env.marketplaceCurrency,
+  storage: PrivateStorage = getPrivateStorage(),
 ): SellerProductsService {
+  async function findUploadableProduct(
+    sellerId: ObjectId,
+    productId: string,
+  ): Promise<SellerProductDocument> {
+    const product = await findSellerProduct(db, sellerId, productIdFrom(productId));
+    if (product === null) throw productNotFound();
+    if (product.status === 'archived' || product.status === 'pending_review') {
+      throw uploadStateError();
+    }
+    return product;
+  }
+
+  async function removeUncommittedObject(key: string, productId: string): Promise<void> {
+    try {
+      await storage.delete(key);
+    } catch (error) {
+      console.error(JSON.stringify({
+        level: 'error',
+        message: 'Failed to remove an uncommitted private upload.',
+        productId,
+        errorName: error instanceof Error ? error.name : 'UnknownError',
+      }));
+    }
+  }
+
   return {
     async list(principal, query) {
       const sellerId = assertSellerPrincipal(principal);
@@ -203,6 +262,121 @@ export function createSellerProductsService(
       const product = await findSellerProduct(db, sellerId, productIdFrom(productId));
       if (product === null) throw productNotFound();
       return toSellerProduct(product);
+    },
+
+    async authorizeDeliverableUpload(principal, productId) {
+      const sellerId = assertSellerPrincipal(principal);
+      await findUploadableProduct(sellerId, productId);
+    },
+
+    async uploadDeliverable(principal, productId, file) {
+      const sellerId = assertSellerPrincipal(principal);
+      const id = productIdFrom(productId);
+      const existing = await findUploadableProduct(sellerId, productId);
+      const validatedFile = await validateDeliverable(
+        file,
+        env.uploadMaxBytes,
+        env.uploadAllowedMimeTypes,
+      );
+      const storageKey = `deliverables/${sellerId.toHexString()}/${id.toHexString()}/${randomUUID()}${validatedFile.extension}`;
+      const checksumSha256 = createHash('sha256').update(file.buffer).digest('base64');
+
+      try {
+        await storage.put(
+          storageKey,
+          file.buffer,
+          validatedFile.mimeType,
+          checksumSha256,
+        );
+      } catch (error) {
+        console.error(JSON.stringify({
+          level: 'error',
+          message: 'Private deliverable storage write failed.',
+          productId,
+          errorName: error instanceof Error ? error.name : 'UnknownError',
+        }));
+        throw new AppError(
+          503,
+          'SERVICE_UNAVAILABLE',
+          'Private file storage is temporarily unavailable. Try again.',
+        );
+      }
+
+      const now = new Date();
+      const updatedModeration = {
+        ...existing.moderation,
+        submittedAt: existing.status === 'approved' ? now : existing.moderation.submittedAt,
+      };
+      const expected: Filter<SellerProductDocument> = {
+        status: existing.status,
+        updatedAt: existing.updatedAt,
+        'deliverable.storageKey': existing.deliverable?.storageKey ?? null,
+      };
+
+      let updated: SellerProductDocument | null;
+      try {
+        updated = await replaceSellerProductDeliverable(
+          db,
+          sellerId,
+          id,
+          expected,
+          existing.status === 'approved',
+          {
+            storageKey,
+            originalFilename: validatedFile.originalFilename,
+            mimeType: validatedFile.mimeType,
+            sizeBytes: validatedFile.sizeBytes,
+            uploadedAt: now,
+          },
+          now,
+          updatedModeration,
+        );
+      } catch (error) {
+        await removeUncommittedObject(storageKey, productId);
+        console.error(JSON.stringify({
+          level: 'error',
+          message: 'Failed to save private deliverable metadata.',
+          productId,
+          errorName: error instanceof Error ? error.name : 'UnknownError',
+        }));
+        throw new AppError(
+          503,
+          'SERVICE_UNAVAILABLE',
+          'The upload could not be completed. Try again.',
+        );
+      }
+
+      if (updated === null) {
+        await removeUncommittedObject(storageKey, productId);
+        const current = await findSellerProduct(db, sellerId, id);
+        if (current === null) throw productNotFound();
+        throw invalidState('The product changed state before the upload could be saved.');
+      }
+
+      const previousKey = existing.deliverable?.storageKey;
+      if (previousKey !== undefined && previousKey !== storageKey) {
+        try {
+          await storage.delete(previousKey);
+        } catch (error) {
+          console.error(JSON.stringify({
+            level: 'error',
+            message: 'Failed to remove a replaced private deliverable.',
+            productId,
+            errorName: error instanceof Error ? error.name : 'UnknownError',
+          }));
+        }
+      }
+
+      return {
+        deliverable: {
+          originalFilename: validatedFile.originalFilename,
+          mimeType: validatedFile.mimeType,
+          sizeBytes: validatedFile.sizeBytes,
+          uploadedAt: now.toISOString(),
+        },
+        status: updated.status,
+        published: updated.published,
+      };
     },
 
     async update(principal, productId, input) {

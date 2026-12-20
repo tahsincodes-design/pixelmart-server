@@ -301,6 +301,75 @@ export function buildOpenApiDocument(): JsonObject {
           },
         },
       },
+      '/api/v1/seller/products/{id}/deliverable': {
+        put: {
+          operationId: 'uploadSellerProductDeliverable',
+          tags: ['Seller Products'],
+          summary: 'Upload a private deliverable for an owned product',
+          description:
+            'Accepts one validated file through the authenticated API. The server verifies ownership before parsing multipart data, stores the file privately under a generated key, and returns metadata without the key or storage path. Replacing an approved product deliverable moves the product back to review.',
+          ...securityMetadata([{ bearerAuth: [] }]),
+          parameters: parametersFromObjectSchema(sellerProductIdParamsSchema, 'path'),
+          requestBody: {
+            required: true,
+            content: {
+              'multipart/form-data': {
+                schema: {
+                  type: 'object',
+                  required: ['file'],
+                  additionalProperties: false,
+                  properties: {
+                    file: { type: 'string', format: 'binary' },
+                  },
+                },
+              },
+            },
+          },
+          responses: {
+            '200': {
+              description: 'Private deliverable stored.',
+              content: {
+                'application/json': {
+                  schema: {
+                    type: 'object',
+                    required: ['data'],
+                    properties: {
+                      data: {
+                        type: 'object',
+                        required: ['deliverable', 'status', 'published'],
+                        properties: {
+                          deliverable: {
+                            type: 'object',
+                            required: ['originalFilename', 'mimeType', 'sizeBytes', 'uploadedAt'],
+                            properties: {
+                              originalFilename: { type: 'string' },
+                              mimeType: { type: 'string' },
+                              sizeBytes: { type: 'integer' },
+                              uploadedAt: { type: 'string', format: 'date-time' },
+                            },
+                          },
+                          status: {
+                            type: 'string',
+                            enum: ['draft', 'pending_review', 'approved', 'rejected', 'archived'],
+                          },
+                          published: { type: 'boolean' },
+                        },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+            '400': errorResponse('Invalid, oversized or missing file.'),
+            '401': errorResponse('Authentication required.'),
+            '403': errorResponse('Seller role required or account blocked.'),
+            '404': errorResponse('Product not found.'),
+            '409': errorResponse('Product cannot accept an upload in its current state.'),
+            '429': errorResponse('Upload rate limit exceeded.'),
+            '503': errorResponse('Private storage is unavailable.'),
+          },
+        },
+      },
       '/api/v1/seller/products/{id}/submit': {
         post: {
           operationId: 'submitSellerProduct',
