@@ -48,6 +48,7 @@ export interface PublicProductRow {
   _id: ObjectId;
   title: string;
   slug: string;
+  currentVersion?: number;
   description?: string | null;
   priceMinor: number;
   currency: string;

@@ -192,6 +192,38 @@ const optionalStorageString = (max: number) =>
     emptyToUndefined,
     z.string().trim().min(1).max(max).optional(),
   );
+const optionalStripeSecretKey = z.preprocess(
+  emptyToUndefined,
+  z
+    .string()
+    .trim()
+    .min(1)
+    .max(512)
+    .regex(/^sk_(test|live)_/, 'STRIPE_SECRET_KEY must be a Stripe secret key.')
+    .optional(),
+);
+const optionalStripeReturnUrl = (field: string, pathname: string) =>
+  z.preprocess(
+    emptyToUndefined,
+    z
+      .string()
+      .trim()
+      .superRefine((value, ctx) => {
+        const url = parseHttpUrl(value);
+        if (
+          url === null ||
+          url.search !== '' ||
+          url.hash !== '' ||
+          url.pathname.replace(/\/+$/, '') !== pathname
+        ) {
+          ctx.addIssue({
+            code: 'custom',
+            message: `${field} must be an absolute http(s) URL ending in ${pathname}, without credentials, query or hash.`,
+          });
+        }
+      })
+      .optional(),
+  );
 const deliverableMimeTypesSchema = z
   .string()
   .default(DEFAULT_DELIVERABLE_MIME_TYPES.join(','))
@@ -217,6 +249,15 @@ const envSchema = z
       .toUpperCase()
       .regex(/^[A-Z]{3}$/, 'MARKETPLACE_CURRENCY must be a three-letter currency code.')
       .default('USD'),
+    STRIPE_SECRET_KEY: optionalStripeSecretKey,
+    STRIPE_SUCCESS_URL: optionalStripeReturnUrl(
+      'STRIPE_SUCCESS_URL',
+      '/checkout/success',
+    ),
+    STRIPE_CANCEL_URL: optionalStripeReturnUrl(
+      'STRIPE_CANCEL_URL',
+      '/checkout/cancel',
+    ),
     TRUSTED_ORIGINS: trustedOriginsSchema,
     MONGODB_URI: mongodbUriSchema,
     DB_NAME: databaseNameSchema,
@@ -299,6 +340,57 @@ const envSchema = z
     AUTH_TOKEN_RATE_LIMIT_MAX: z.coerce.number().int().min(1).max(10_000).default(30),
   })
   .superRefine((data, ctx) => {
+    const stripeSettings = [
+      data.STRIPE_SECRET_KEY,
+      data.STRIPE_SUCCESS_URL,
+      data.STRIPE_CANCEL_URL,
+    ];
+    const configuredStripeSettings = stripeSettings.filter(
+      (value) => value !== undefined,
+    ).length;
+    if (configuredStripeSettings !== 0 && configuredStripeSettings !== 3) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['STRIPE_SECRET_KEY'],
+        message:
+          'STRIPE_SECRET_KEY, STRIPE_SUCCESS_URL and STRIPE_CANCEL_URL must be configured together.',
+      });
+    }
+    if (
+      data.STRIPE_SUCCESS_URL !== undefined &&
+      data.STRIPE_CANCEL_URL !== undefined &&
+      new URL(data.STRIPE_SUCCESS_URL).origin !==
+        new URL(data.STRIPE_CANCEL_URL).origin
+    ) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['STRIPE_CANCEL_URL'],
+        message: 'Stripe success and cancellation URLs must use the same application origin.',
+      });
+    }
+    if (
+      data.STRIPE_SECRET_KEY?.startsWith('sk_live_') === true &&
+      data.NODE_ENV !== 'production'
+    ) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['STRIPE_SECRET_KEY'],
+        message: 'Live Stripe keys may be used only when NODE_ENV=production.',
+      });
+    }
+    if (
+      data.NODE_ENV === 'production' &&
+      data.STRIPE_SUCCESS_URL !== undefined &&
+      data.STRIPE_CANCEL_URL !== undefined &&
+      (new URL(data.STRIPE_SUCCESS_URL).protocol !== 'https:' ||
+        new URL(data.STRIPE_CANCEL_URL).protocol !== 'https:')
+    ) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['STRIPE_SUCCESS_URL'],
+        message: 'Stripe return URLs must use https in production.',
+      });
+    }
     if (data.NODE_ENV === 'production' && new URL(data.BETTER_AUTH_URL).protocol !== 'https:') {
       ctx.addIssue({
         code: 'custom',
@@ -390,6 +482,9 @@ export const env = Object.freeze({
   port: parsed.data.PORT,
   trustProxyHops: parsed.data.TRUST_PROXY_HOPS,
   marketplaceCurrency: parsed.data.MARKETPLACE_CURRENCY,
+  stripeSecretKey: parsed.data.STRIPE_SECRET_KEY,
+  stripeSuccessUrl: parsed.data.STRIPE_SUCCESS_URL,
+  stripeCancelUrl: parsed.data.STRIPE_CANCEL_URL,
   trustedOrigins: parsed.data.TRUSTED_ORIGINS,
   mongodbUri: parsed.data.MONGODB_URI,
   dbName: parsed.data.DB_NAME,

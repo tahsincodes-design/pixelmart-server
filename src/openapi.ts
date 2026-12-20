@@ -27,6 +27,8 @@ import {
   addCartItemBodySchema,
   cartProductIdParamsSchema,
 } from './modules/cart/cart.validator.js';
+import { checkoutSessionSchema } from './modules/checkout/checkout.dto.js';
+import { checkoutBodySchema } from './modules/checkout/checkout.validator.js';
 import {
   catalogListQuerySchema,
   productSlugParamsSchema,
@@ -183,6 +185,7 @@ export function buildOpenApiDocument(): JsonObject {
       { name: 'Categories', description: 'Public active category reads.' },
       { name: 'Catalog', description: 'Public product list, search, filter and detail.' },
       { name: 'Cart', description: 'Authenticated server-persisted shopping carts.' },
+      { name: 'Checkout', description: 'Server-priced Stripe Checkout initiation.' },
       {
         name: 'Admin Products',
         description: 'Admin-only product moderation and publication decisions.',
@@ -306,6 +309,38 @@ export function buildOpenApiDocument(): JsonObject {
             '400': errorResponse('Invalid product id.'),
             '401': errorResponse('Authentication required.'),
             '403': errorResponse('Buyer or Seller role required, or account blocked.'),
+          },
+        },
+      },
+      '/api/v1/checkout/sessions': {
+        post: {
+          operationId: 'createCheckoutSession',
+          tags: ['Checkout'],
+          summary: 'Start a Stripe-hosted checkout',
+          description:
+            'Validates the caller-owned cart, reloads public products and active entitlements, snapshots database prices, and returns a pending Stripe Checkout Session. The client cannot provide prices, totals, currency, buyer ids, or redirect URLs. This endpoint never marks an order paid or clears the cart.',
+          ...securityMetadata([{ bearerAuth: [] }]),
+          parameters: [
+            {
+              name: 'Idempotency-Key',
+              in: 'header',
+              required: false,
+              schema: {
+                type: 'string',
+                pattern: '^[A-Za-z0-9._-]{16,128}$',
+              },
+            },
+          ],
+          requestBody: requestBody(checkoutBodySchema),
+          responses: {
+            '201': response('Pending checkout session created.', singleEnvelope('CheckoutSession')),
+            '200': response('Existing pending checkout session reused.', singleEnvelope('CheckoutSession')),
+            '400': errorResponse('Invalid cart or idempotency key.'),
+            '401': errorResponse('Authentication required.'),
+            '403': errorResponse('Buyer or Seller role required, or account blocked.'),
+            '404': errorResponse('A cart product is no longer publicly available.'),
+            '409': errorResponse('Cart ownership, availability or checkout conflict.'),
+            '503': errorResponse('Stripe is unavailable or not configured.'),
           },
         },
       },
@@ -644,6 +679,7 @@ export function buildOpenApiDocument(): JsonObject {
         PublicProductCard: jsonSchema(publicProductCardSchema, 'output'),
         PublicProductDetail: jsonSchema(publicProductDetailSchema, 'output'),
         Cart: jsonSchema(cartSchema, 'output'),
+        CheckoutSession: jsonSchema(checkoutSessionSchema, 'output'),
         SellerProduct: jsonSchema(sellerProductSchema, 'output'),
         AdminProduct: jsonSchema(adminProductSchema, 'output'),
         PaginationMeta: jsonSchema(paginationMetaSchema, 'output'),

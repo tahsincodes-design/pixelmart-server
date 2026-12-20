@@ -261,6 +261,7 @@ test('CAT-U01: catalog pipeline uses the shared predicate, AND filters and deter
     'category',
     'createdAt',
     'currency',
+    'currentVersion',
     'description',
     'previewMedia',
     'priceMinor',

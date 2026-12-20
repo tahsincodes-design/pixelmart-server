@@ -27,6 +27,7 @@ const PUBLIC_PRODUCT_PROJECTION = {
   _id: 1,
   title: 1,
   slug: 1,
+  currentVersion: 1,
   description: 1,
   priceMinor: 1,
   currency: 1,
