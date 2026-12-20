@@ -22,6 +22,11 @@ import {
   publicProductCardSchema,
   publicProductDetailSchema,
 } from './modules/catalog/catalog.dto.js';
+import { cartSchema } from './modules/cart/cart.dto.js';
+import {
+  addCartItemBodySchema,
+  cartProductIdParamsSchema,
+} from './modules/cart/cart.validator.js';
 import {
   catalogListQuerySchema,
   productSlugParamsSchema,
@@ -172,11 +177,12 @@ export function buildOpenApiDocument(): JsonObject {
       title: 'PixelMart API',
       version: '0.1.0',
       description:
-        'Server API contract generated from Zod schemas. Covers the public catalog, Admin product/category governance and Seller product management routes.',
+        'Server API contract generated from Zod schemas. Covers authenticated carts, the public catalog, Admin product/category governance and Seller product management routes.',
     },
     tags: [
       { name: 'Categories', description: 'Public active category reads.' },
       { name: 'Catalog', description: 'Public product list, search, filter and detail.' },
+      { name: 'Cart', description: 'Authenticated server-persisted shopping carts.' },
       {
         name: 'Admin Products',
         description: 'Admin-only product moderation and publication decisions.',
@@ -241,6 +247,65 @@ export function buildOpenApiDocument(): JsonObject {
             '200': response('Public product detail.', singleEnvelope('PublicProductDetail')),
             '400': errorResponse('Invalid product slug.'),
             '404': errorResponse('Product not found or not public.'),
+          },
+        },
+      },
+      '/api/v1/cart': {
+        get: {
+          operationId: 'getCart',
+          tags: ['Cart'],
+          summary: 'Get the authenticated user cart',
+          description:
+            'Returns the caller-owned cart with live public product summaries, active entitlement state and database-derived indicative totals. Cart prices are not final checkout prices.',
+          ...securityMetadata([{ bearerAuth: [] }]),
+          responses: {
+            '200': response('Current cart.', singleEnvelope('Cart')),
+            '401': errorResponse('Authentication required.'),
+            '403': errorResponse('Buyer or Seller role required, or account blocked.'),
+          },
+        },
+        delete: {
+          operationId: 'clearCart',
+          tags: ['Cart'],
+          summary: 'Clear the authenticated user cart',
+          ...securityMetadata([{ bearerAuth: [] }]),
+          responses: {
+            '200': response('Empty cart.', singleEnvelope('Cart')),
+            '401': errorResponse('Authentication required.'),
+            '403': errorResponse('Buyer or Seller role required, or account blocked.'),
+          },
+        },
+      },
+      '/api/v1/cart/items/{productId}': {
+        put: {
+          operationId: 'addCartItem',
+          tags: ['Cart'],
+          summary: 'Add one published product to the cart',
+          description:
+            'Quantity is fixed at one. The server validates current product visibility and active ownership, stores only the product id and server timestamp, and enforces the 50-item limit atomically.',
+          ...securityMetadata([{ bearerAuth: [] }]),
+          parameters: parametersFromObjectSchema(cartProductIdParamsSchema, 'path'),
+          requestBody: requestBody(addCartItemBodySchema),
+          responses: {
+            '200': response('Updated cart.', singleEnvelope('Cart')),
+            '400': errorResponse('Invalid product id or quantity.'),
+            '401': errorResponse('Authentication required.'),
+            '403': errorResponse('Buyer or Seller role required, or account blocked.'),
+            '404': errorResponse('Product is missing or not publicly available.'),
+            '409': errorResponse('Product is already owned or cart is full.'),
+          },
+        },
+        delete: {
+          operationId: 'removeCartItem',
+          tags: ['Cart'],
+          summary: 'Remove a product from the cart',
+          ...securityMetadata([{ bearerAuth: [] }]),
+          parameters: parametersFromObjectSchema(cartProductIdParamsSchema, 'path'),
+          responses: {
+            '200': response('Updated cart.', singleEnvelope('Cart')),
+            '400': errorResponse('Invalid product id.'),
+            '401': errorResponse('Authentication required.'),
+            '403': errorResponse('Buyer or Seller role required, or account blocked.'),
           },
         },
       },
@@ -578,6 +643,7 @@ export function buildOpenApiDocument(): JsonObject {
         PreviewMedia: jsonSchema(previewMediaSchema, 'output'),
         PublicProductCard: jsonSchema(publicProductCardSchema, 'output'),
         PublicProductDetail: jsonSchema(publicProductDetailSchema, 'output'),
+        Cart: jsonSchema(cartSchema, 'output'),
         SellerProduct: jsonSchema(sellerProductSchema, 'output'),
         AdminProduct: jsonSchema(adminProductSchema, 'output'),
         PaginationMeta: jsonSchema(paginationMetaSchema, 'output'),

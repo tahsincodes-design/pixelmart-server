@@ -9,6 +9,7 @@ export type ErrorCode =
   | 'CONFLICT'
   | 'INVALID_STATE'
   | 'CATEGORY_IN_USE'
+  | 'ALREADY_OWNED'
   | 'INVALID_FILE_TYPE'
   | 'FILE_TOO_LARGE'
   | 'RATE_LIMITED'

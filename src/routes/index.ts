@@ -10,6 +10,8 @@ import {
 import { createCategoriesService } from '../modules/categories/categories.service.js';
 import { createCatalogRouter } from '../modules/catalog/catalog.routes.js';
 import { createCatalogService } from '../modules/catalog/catalog.service.js';
+import { createCartRouter } from '../modules/cart/cart.routes.js';
+import { createCartService } from '../modules/cart/cart.service.js';
 import { createAdminProductsRouter } from '../modules/admin-products/admin-products.routes.js';
 import { createAdminProductsService } from '../modules/admin-products/admin-products.service.js';
 import { createSellerProductsRouter } from '../modules/seller-products/seller-products.routes.js';
@@ -31,6 +33,7 @@ export function createApiV1Router(dependencies: ApiV1RouterDependencies = {}): R
   const resolveDatabase = dependencies.getDatabase ?? getDatabase;
   const getCategoriesService = () => createCategoriesService(resolveDatabase());
   const getCatalogService = () => createCatalogService(resolveDatabase());
+  const getCartService = () => createCartService(resolveDatabase());
   const getAdminProductsService = () => createAdminProductsService(resolveDatabase());
   const getSellerProductsService = () =>
     createSellerProductsService(resolveDatabase());
@@ -51,6 +54,7 @@ export function createApiV1Router(dependencies: ApiV1RouterDependencies = {}): R
     '/products',
     createCatalogRouter(getCatalogService, dependencies.optionalViewer),
   );
+  router.use('/cart', createCartRouter(getCartService));
   router.use(
     '/seller/products',
     createSellerProductsRouter(getSellerProductsService),

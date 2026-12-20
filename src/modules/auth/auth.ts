@@ -235,6 +235,7 @@ export function createAuth(database: AuthDatabaseAdapter) {
                 role: 'buyer',
                 blocked: false,
                 governanceRevision: 0,
+                cart: { items: [], updatedAt: new Date() },
                 deletedAt: null,
                 schemaVersion: 1,
               },

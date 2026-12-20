@@ -16,7 +16,7 @@
     "admin:bootstrap": "tsx scripts/create-admin.ts",
     "auth:smoke": "tsx scripts/auth-smoke.ts",
     "openapi:generate": "tsx scripts/generate-openapi.ts",
-    "test": "node --import tsx --test src/modules/auth/middleware.test.ts src/middleware/auth-body-size.test.ts src/modules/health/health.test.ts src/modules/categories/categories.test.ts src/modules/catalog/catalog.test.ts src/modules/seller-products/seller-products.test.ts src/modules/seller-products/deliverable-upload.test.ts src/modules/admin-products/admin-products.test.ts src/routes/routes.test.ts"
+    "test": "node --import tsx --test src/modules/auth/middleware.test.ts src/middleware/auth-body-size.test.ts src/modules/health/health.test.ts src/modules/categories/categories.test.ts src/modules/catalog/catalog.test.ts src/modules/cart/cart.test.ts src/modules/seller-products/seller-products.test.ts src/modules/seller-products/deliverable-upload.test.ts src/modules/admin-products/admin-products.test.ts src/routes/routes.test.ts"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1194.0",

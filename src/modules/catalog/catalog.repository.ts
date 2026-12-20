@@ -170,6 +170,21 @@ export async function findPublicProductBySlug(
   return rows[0] ?? null;
 }
 
+export async function findPublicProductsByIds(
+  db: Db,
+  productIds: ObjectId[],
+): Promise<PublicProductRow[]> {
+  if (productIds.length === 0) return [];
+  return db
+    .collection(PRODUCT_COLLECTION)
+    .aggregate<PublicProductRow>([
+      { $match: { _id: { $in: productIds }, ...buildPublicProductFilter() } },
+      ...buildLookupStages(),
+      { $project: PUBLIC_PRODUCT_PROJECTION },
+    ])
+    .toArray();
+}
+
 /** Ownership predicate D-04: an active entitlement for this buyer+product. */
 export async function hasActiveEntitlement(
   db: Db,
