@@ -840,6 +840,54 @@ function defaultCategoriesService(): CategoriesService {
   };
 }
 
+test('public categories route returns a valid empty collection when no active categories exist', async () => {
+  const app = express();
+  app.use(requestContext);
+  app.use('/api/v1/categories', createCategoriesPublicRouter(defaultCategoriesService));
+  app.use(notFoundHandler);
+  app.use(errorHandler);
+
+  const surface = await startSurface(app);
+  try {
+    const response = await fetch(`${surface.baseUrl}/api/v1/categories`);
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), {
+      data: [],
+      meta: { page: 1, limit: 20, total: 0, totalPages: 0 },
+    });
+  } finally {
+    await surface.close();
+  }
+});
+
+test('public categories route preserves the unavailable error when its database is unavailable', async () => {
+  const service: CategoriesService = {
+    ...defaultCategoriesService(),
+    listPublic: async () => {
+      throw new AppError(503, 'SERVICE_UNAVAILABLE', 'Database is unavailable.');
+    },
+  };
+  const app = express();
+  app.use(requestContext);
+  app.use('/api/v1/categories', createCategoriesPublicRouter(() => service));
+  app.use(notFoundHandler);
+  app.use(errorHandler);
+
+  const surface = await startSurface(app);
+  try {
+    const response = await fetch(`${surface.baseUrl}/api/v1/categories`);
+    assert.equal(response.status, 503);
+    const body = (await response.json()) as {
+      error: { code: string; message: string; requestId: string };
+    };
+    assert.equal(body.error.code, 'SERVICE_UNAVAILABLE');
+    assert.equal(body.error.message, 'Database is unavailable.');
+    assert.equal(typeof body.error.requestId, 'string');
+  } finally {
+    await surface.close();
+  }
+});
+
 interface Surface {
   baseUrl: string;
   close: () => Promise<void>;

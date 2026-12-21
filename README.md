@@ -12,6 +12,7 @@ Express + strict TypeScript API for PixelMart. See `../docs/architecture.md` §8
 | `npm run typecheck` | Type-check without emitting |
 | `npm test` | Run the server unit and integration tests (Node test runner) |
 | `npm run ensure-indexes` | Idempotently create the baseline MongoDB indexes (release/deploy gate) |
+| `npm run categories:seed -- --confirm` | Idempotently add the baseline active categories |
 | `npm run auth:smoke` | Smoke-test Better Auth flows using an in-memory adapter |
 | `npm run admin:bootstrap` | Manually bootstrap or promote an Admin; never runs with the API |
 
@@ -84,6 +85,31 @@ MongoDB transaction: count other active, unblocked Admins and perform the
 guarded target change in the same transaction, incrementing the acting Admin's
 `governanceRevision` to serialize concurrent governance operations. Never commit
 a change that leaves zero active Admins; see `../docs/authentication.md` §8.2.
+
+### Product category seed
+
+The public category endpoint reads active, non-deleted documents from the
+`categories` collection. If that collection has no categories, create them
+manually with:
+
+```powershell
+npm run categories:seed -- --confirm
+```
+
+The command uses the configured `MONGODB_URI` and `DB_NAME`. Review those values
+before running it, especially when they point to a production database. The
+explicit `--confirm` flag is required for every execution, and production also
+requires `--confirm-production`:
+
+```powershell
+npm run categories:seed -- --confirm --confirm-production
+```
+
+An active, unblocked Admin account must already exist; the seed uses that
+account's ID for the category audit fields. If needed, bootstrap the Admin
+first with the procedure above. Categories are upserted by their stable slug,
+so rerunning the command does not create duplicates or overwrite existing
+category records.
 
 ## Endpoints
 

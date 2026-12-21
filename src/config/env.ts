@@ -360,7 +360,10 @@ const envSchema = z
     const configuredStripeSettings = stripeSettings.filter(
       (value) => value !== undefined,
     ).length;
-    if (configuredStripeSettings !== 0 && configuredStripeSettings !== 3) {
+    if (
+      configuredStripeSettings !== 0 &&
+      configuredStripeSettings !== stripeSettings.length
+    ) {
       ctx.addIssue({
         code: 'custom',
         path: ['STRIPE_SECRET_KEY'],

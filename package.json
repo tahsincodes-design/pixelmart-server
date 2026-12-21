@@ -13,6 +13,7 @@
     "start": "node dist/server.js",
     "typecheck": "tsc --noEmit -p tsconfig.json && tsc -p tsconfig.scripts.json",
     "ensure-indexes": "tsx scripts/ensure-indexes.ts",
+    "categories:seed": "tsx scripts/seed-categories.ts",
     "migrate-stripe-session-index": "tsx scripts/migrate-stripe-session-index.ts",
     "admin:bootstrap": "tsx scripts/create-admin.ts",
     "auth:smoke": "tsx scripts/auth-smoke.ts",
