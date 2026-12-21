@@ -10,55 +10,134 @@ interface AdminDocument extends Document {
 }
 
 const CATEGORY_SEEDS = [
-  {
-    name: 'UI Kits & Templates',
-    slug: 'ui-kits-templates',
-    description: 'Reusable interface kits, templates and design systems.',
-  },
-  {
-    name: 'Graphics & Design',
-    slug: 'graphics-design',
-    description: 'Illustrations, icons, graphics and other design assets.',
-  },
-  {
-    name: 'Web Development',
-    slug: 'web-development',
-    description: 'Themes, components and resources for building websites.',
-  },
-  {
-    name: 'Software & Code',
-    slug: 'software-code',
-    description: 'Software tools, scripts, source code and developer utilities.',
-  },
+  // Documents & Printables
   {
     name: 'E-books & Guides',
     slug: 'ebooks-guides',
-    description: 'Digital books, practical guides and reference materials.',
+    description: 'Downloadable books, how-to guides and in-depth reference reads.',
   },
   {
-    name: 'Photography & Media',
-    slug: 'photography-media',
-    description: 'Photographs, stock media and creative visual resources.',
+    name: 'Checklists & Cheat Sheets',
+    slug: 'checklists-cheat-sheets',
+    description: 'Actionable checklists and quick-reference cheat sheets for everyday work.',
   },
   {
-    name: 'Audio & Music',
-    slug: 'audio-music',
-    description: 'Music, sound effects, loops and audio production resources.',
+    name: 'Printable Planners & Journals',
+    slug: 'printable-planners-journals',
+    description: 'Print-ready planners, trackers and journals for organizing life and work.',
   },
   {
-    name: 'Video & Motion',
-    slug: 'video-motion',
-    description: 'Video assets, motion graphics and animation resources.',
+    name: 'Study Notes & Worksheets',
+    slug: 'study-notes-worksheets',
+    description: 'Structured study notes and practice worksheets for learners and educators.',
   },
   {
-    name: 'Business & Marketing',
-    slug: 'business-marketing',
-    description: 'Business resources, marketing materials and growth tools.',
+    name: 'Resume & CV Layouts',
+    slug: 'resume-cv-layouts',
+    description: 'Editable resume and CV templates for standout job applications.',
   },
   {
-    name: 'Education & Courses',
-    slug: 'education-courses',
-    description: 'Online courses, lessons and educational resources.',
+    name: 'Business & Legal Templates',
+    slug: 'business-legal-templates',
+    description: 'Ready-to-customize business documents, contracts and legal templates.',
+  },
+  {
+    name: 'Recipes & Meal Plans',
+    slug: 'recipes-meal-plans',
+    description: 'Printable recipe collections and organized weekly meal plans.',
+  },
+  {
+    name: 'Printable Art & Posters',
+    slug: 'printable-art-posters',
+    description: 'Print-ready wall art, posters and decorative prints.',
+  },
+  {
+    name: 'Coloring Pages & Activity Sheets',
+    slug: 'coloring-pages-activity-sheets',
+    description: 'Coloring pages and fun activity sheets for kids and adults.',
+  },
+  // Visuals & Graphics
+  {
+    name: 'Wallpapers & Backgrounds',
+    slug: 'wallpapers-backgrounds',
+    description: 'High-resolution wallpapers and backgrounds for screens and projects.',
+  },
+  {
+    name: 'Digital Art & Illustrations',
+    slug: 'digital-art-illustrations',
+    description: 'Original digital artwork and illustrations for personal or commercial use.',
+  },
+  {
+    name: 'Stock Photography',
+    slug: 'stock-photography',
+    description: 'Curated photographs ready for websites, campaigns and creative projects.',
+  },
+  {
+    name: 'Icons & UI Graphics',
+    slug: 'icons-ui-graphics',
+    description: 'Icon sets and interface graphics for polished digital products.',
+  },
+  {
+    name: 'Social Media Graphics',
+    slug: 'social-media-graphics',
+    description: 'Templates and graphics for engaging social media content.',
+  },
+  {
+    name: 'Textures & Overlays',
+    slug: 'textures-overlays',
+    description: 'Textures, overlays and finishing assets for richer visuals.',
+  },
+  {
+    name: 'Clipart & Stickers',
+    slug: 'clipart-stickers',
+    description: 'Clipart packs and sticker designs for print and digital projects.',
+  },
+  {
+    name: 'Product Mockup Images',
+    slug: 'product-mockup-images',
+    description: 'Realistic mockups for showcasing products, packaging and branding.',
+  },
+  {
+    name: 'Logos & Brand Marks',
+    slug: 'logos-brand-marks',
+    description: 'Logo designs and brand marks ready to represent a business.',
+  },
+  // Audio
+  {
+    name: 'Royalty-Free Music',
+    slug: 'royalty-free-music',
+    description: 'Licensed music tracks for videos, podcasts and commercial projects.',
+  },
+  {
+    name: 'Sound Effects',
+    slug: 'sound-effects',
+    description: 'Sound effects and audio accents for video, games and productions.',
+  },
+  {
+    name: 'Podcasts & Audio Lessons',
+    slug: 'podcasts-audio-lessons',
+    description: 'Podcast episodes and listenable audio lessons on useful topics.',
+  },
+  {
+    name: 'Ambient & Lo-Fi Tracks',
+    slug: 'ambient-lofi-tracks',
+    description: 'Relaxing ambient and lo-fi tracks for focus, study and unwinding.',
+  },
+  // Video
+  {
+    name: 'Stock Video Footage',
+    slug: 'stock-video-footage',
+    description: 'High-quality video clips for editing, ads and creative storytelling.',
+  },
+  {
+    name: 'Motion Backgrounds & Loops',
+    slug: 'motion-backgrounds-loops',
+    description: 'Loopable motion backgrounds and animated visuals for any screen.',
+  },
+  {
+    name: 'Video Tutorials & Workshops',
+    slug: 'video-tutorials-workshops',
+    description: 'Practical video courses and workshops to build new skills.',
   },
 ] as const;
 

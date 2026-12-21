@@ -29,6 +29,15 @@ export const createCategoryBodySchema = z.strictObject({
   active: z.boolean().default(true),
 });
 
+/**
+ * Sellers submit only a display name and optional description. The slug and
+ * audit fields are derived and assigned by the server.
+ */
+export const createSellerCategoryBodySchema = z.strictObject({
+  name: trimmedStringSchema(2, 60),
+  description: trimmedStringSchema(1, 300).optional(),
+});
+
 export const updateCategoryBodySchema = z
   .strictObject({
     name: trimmedStringSchema(2, 60).optional(),
@@ -56,5 +65,6 @@ export type PublicCategoryListQuery = z.infer<typeof publicCategoryListQuerySche
 export type AdminCategoryListQuery = z.infer<typeof adminCategoryListQuerySchema>;
 export type CategoryIdParams = z.infer<typeof categoryIdParamsSchema>;
 export type CreateCategoryBody = z.infer<typeof createCategoryBodySchema>;
+export type CreateSellerCategoryBody = z.infer<typeof createSellerCategoryBodySchema>;
 export type UpdateCategoryBody = z.infer<typeof updateCategoryBodySchema>;
 export type DeleteCategoryBody = z.infer<typeof deleteCategoryBodySchema>;

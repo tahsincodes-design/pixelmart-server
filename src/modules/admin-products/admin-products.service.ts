@@ -54,14 +54,17 @@ function productIdFrom(value: string): ObjectId {
   return new ObjectId(value);
 }
 
-function validateProductForApproval(product: SellerProductDocument): void {
+function validateProductForApproval(
+  product: SellerProductDocument,
+  categoryId: ObjectId,
+): void {
   const parsed = createSellerProductBodySchema.safeParse({
     title: product.title,
     slug: product.slug,
     description: product.description,
     priceMinor: product.priceMinor,
     currency: product.currency,
-    categoryId: product.categoryId.toHexString(),
+    categoryId: categoryId.toHexString(),
     previewMedia: product.previewMedia,
     releaseNotes: product.releaseNotes ?? '',
   });
@@ -90,6 +93,7 @@ function validateProductForApproval(product: SellerProductDocument): void {
 
 function snapshotForApproval(
   product: SellerProductDocument,
+  categoryId: ObjectId,
   categoryName: string,
   actorId: ObjectId,
   approvedAt: Date,
@@ -100,7 +104,7 @@ function snapshotForApproval(
     description: product.description,
     priceMinor: product.priceMinor,
     currency: product.currency,
-    categoryId: product.categoryId,
+    categoryId,
     categoryName,
     previewMedia: product.previewMedia ?? [],
     deliverable: product.deliverable!,
@@ -162,6 +166,13 @@ export function createAdminProductsService(db: Db): AdminProductsService {
             : 'A reason of 1 to 1000 characters is required.',
         );
       }
+      if (input.action !== 'approve' && input.categoryId !== undefined) {
+        throw new AppError(
+          400,
+          'VALIDATION_ERROR',
+          'A category can only be reassigned when approving a product.',
+        );
+      }
       const id = productIdFrom(productId);
       const record = await findAdminProduct(db, id);
       if (record === null) throw productNotFound();
@@ -173,16 +184,27 @@ export function createAdminProductsService(db: Db): AdminProductsService {
         if (existing.status !== 'pending_review' || existing.published) {
           throw invalidState('Only an unpublished submission can be approved.');
         }
-        validateProductForApproval(existing);
-        const category = await findActiveCategoryForModeration(db, existing.categoryId);
+        const categoryId =
+          input.categoryId === undefined ? existing.categoryId : new ObjectId(input.categoryId);
+        validateProductForApproval(existing, categoryId);
+        const category = await findActiveCategoryForModeration(db, categoryId);
         if (category === null) {
+          if (input.categoryId !== undefined) {
+            throw new AppError(
+              400,
+              'INVALID_INPUT',
+              'Choose an active product category.',
+              [{ field: 'categoryId', message: 'The selected category is unavailable.' }],
+            );
+          }
           throw invalidState('The product category must be active before approval.');
         }
-        const version = snapshotForApproval(existing, category.name, actorId, now);
+        const version = snapshotForApproval(existing, categoryId, category.name, actorId, now);
         const history = Array.isArray(existing.versionHistory) ? existing.versionHistory : [];
         update = {
           status: 'approved',
           published: true,
+          categoryId,
           currentVersion: version.version,
           versionHistory: [...history.slice(-49), version],
           updatedAt: now,

@@ -13,6 +13,7 @@ import {
   countProductsReferencingCategory,
   findActiveCategoryById,
   findCategoryByName,
+  findCategoryByNameInsensitive,
   findCategoryBySlugAnyState,
   insertCategory,
   listAdminCategories,
@@ -24,6 +25,7 @@ import {
 import type {
   AdminCategoryListQuery,
   CreateCategoryBody,
+  CreateSellerCategoryBody,
   DeleteCategoryBody,
   PublicCategoryListQuery,
   UpdateCategoryBody,
@@ -39,6 +41,10 @@ export interface CategoriesService {
     principal: AuthenticatedPrincipal,
     input: CreateCategoryBody,
   ): Promise<AdminCategory>;
+  createSellerCategory(
+    principal: AuthenticatedPrincipal,
+    input: CreateSellerCategoryBody,
+  ): Promise<CategoryPublic>;
   updateCategory(
     principal: AuthenticatedPrincipal,
     categoryId: string,
@@ -59,6 +65,32 @@ function assertAdminPrincipal(principal: AuthenticatedPrincipal): ObjectId {
     throw new AppError(403, 'FORBIDDEN', 'You do not have permission to perform this action.');
   }
   return new ObjectId(principal.userId);
+}
+
+function assertSellerPrincipal(principal: AuthenticatedPrincipal): ObjectId {
+  if (principal.blocked) {
+    throw new AppError(403, 'ACCOUNT_BLOCKED', 'This account is blocked.');
+  }
+  if (principal.role !== 'seller') {
+    throw new AppError(403, 'FORBIDDEN', 'You do not have permission to perform this action.');
+  }
+  return new ObjectId(principal.userId);
+}
+
+/** Derives a lowercase kebab-case category slug from a display name. */
+export function slugifyCategoryName(name: string): string {
+  return name
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 60)
+    .replace(/-+$/g, '');
+}
+
+function categorySlugIsUsable(slug: string): boolean {
+  return /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug) && slug.length >= 2;
 }
 
 function isDuplicateKeyError(error: unknown): boolean {
@@ -142,6 +174,56 @@ export function createCategoriesService(db: Db): CategoriesService {
       try {
         const insertedId = await insertCategory(db, doc);
         return toAdminCategory({ _id: insertedId, ...doc });
+      } catch (error) {
+        if (isDuplicateKeyError(error)) throw duplicateSlugError();
+        throw error;
+      }
+    },
+
+    async createSellerCategory(principal, input) {
+      const actorId = assertSellerPrincipal(principal);
+      const slugBase = slugifyCategoryName(input.name);
+      if (!categorySlugIsUsable(slugBase)) {
+        throw new AppError(
+          400,
+          'VALIDATION_ERROR',
+          'Category name must include at least two letters or numbers.',
+          [{ field: 'name', message: 'Use letters or numbers in the category name.' }],
+        );
+      }
+      if ((await findCategoryByNameInsensitive(db, input.name)) !== null) {
+        throw duplicateNameError();
+      }
+
+      let slug = slugBase;
+      let suffixNumber = 2;
+      while ((await findCategoryBySlugAnyState(db, slug)) !== null) {
+        const suffix = `-${suffixNumber}`;
+        slug = `${slugBase.slice(0, 60 - suffix.length).replace(/-+$/g, '')}${suffix}`;
+        suffixNumber += 1;
+        if (suffixNumber > 50) throw duplicateSlugError();
+      }
+
+      const now = new Date();
+      const doc: Omit<CategoryDocument, '_id'> = {
+        name: input.name,
+        slug,
+        active: true,
+        createdBy: actorId,
+        updatedBy: actorId,
+        lastChangeReason: 'Added by seller',
+        createdAt: now,
+        updatedAt: now,
+        deletedAt: null,
+        deletedBy: null,
+        deleteReason: null,
+        schemaVersion: 1,
+        ...(input.description !== undefined ? { description: input.description } : {}),
+      };
+
+      try {
+        const insertedId = await insertCategory(db, doc);
+        return toCategoryPublic({ _id: insertedId, ...doc });
       } catch (error) {
         if (isDuplicateKeyError(error)) throw duplicateSlugError();
         throw error;

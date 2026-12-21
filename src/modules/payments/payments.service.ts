@@ -20,7 +20,7 @@ const eventTypes = [
   'checkout.session.expired',
 ] as const;
 
-const checkoutSessionSchema = z.object({
+export const checkoutSessionSchema = z.object({
   object: z.literal('checkout.session'),
   id: z.string().regex(/^cs_[A-Za-z0-9_]+$/),
   status: z.enum(['open', 'complete', 'expired']),
@@ -40,7 +40,10 @@ const supportedEventSchema = z.object({
   data: z.object({ object: checkoutSessionSchema }),
 });
 
+export type CheckoutSessionPayload = z.infer<typeof checkoutSessionSchema>;
+
 type SupportedEventType = (typeof eventTypes)[number];
+export type TerminalPaymentStatus = 'paid' | 'failed' | 'expired';
 type ReceiptOutcome =
   | 'fulfilled'
   | 'failed'
@@ -74,12 +77,20 @@ interface FulfillmentItem {
   sellerId: string;
 }
 
-interface OrderWithCartSnapshot extends StoredOrder {
+export interface OrderWithCartSnapshot extends StoredOrder {
   cartSnapshot?: Array<{
     productId: ObjectId;
     cartItemId: ObjectId;
     addedAt: Date;
   }>;
+}
+
+/** Raised when a guarded pending -> terminal write loses a race; callers retry or re-read. */
+export class PaymentStateChangedError extends Error {
+  constructor(message = 'Payment state changed during processing.') {
+    super(message);
+    this.name = 'PaymentStateChangedError';
+  }
 }
 
 interface PaymentWebhookDependencies {
@@ -110,7 +121,7 @@ function isDuplicateEventIdError(error: unknown): boolean {
   );
 }
 
-function unavailable(message = 'Payment processing is temporarily unavailable.') {
+export function unavailable(message = 'Payment processing is temporarily unavailable.') {
   return new AppError(503, 'SERVICE_UNAVAILABLE', message);
 }
 
@@ -153,7 +164,7 @@ function isValidDeliverable(
   );
 }
 
-async function assertApprovedDeliverables(
+export async function assertApprovedDeliverables(
   db: Db,
   order: StoredOrder,
   session: ClientSession,
@@ -203,10 +214,10 @@ async function assertApprovedDeliverables(
   }
 }
 
-function getMismatchReason(
+export function getMismatchReason(
   payment: StoredPayment,
   order: StoredOrder,
-  session: z.infer<typeof checkoutSessionSchema>,
+  session: CheckoutSessionPayload,
 ): string | undefined {
   const metadata = session.metadata;
   if (
@@ -316,6 +327,116 @@ async function updateOrderCart(
     ],
     { session },
   );
+}
+
+/**
+ * Applies a verified terminal Stripe outcome to a still-pending order/payment
+ * pair inside the caller's MongoDB transaction. Both guarded updates must match
+ * exactly one document; any lost race throws so the transaction aborts.
+ * Paid outcomes grant entitlements and clear the purchased cart snapshot.
+ */
+export async function applySessionTransition(
+  db: Db,
+  payment: StoredPayment,
+  order: OrderWithCartSnapshot,
+  nextStatus: TerminalPaymentStatus,
+  stripeSession: CheckoutSessionPayload,
+  mongoSession: ClientSession,
+  processedAt: Date,
+): Promise<void> {
+  const setFields: Record<string, unknown> = {
+    status: nextStatus,
+    updatedAt: processedAt,
+    ...(nextStatus === 'paid'
+      ? {
+          paidAt: processedAt,
+          ...(paymentIntentId(stripeSession.payment_intent) === undefined
+            ? {}
+            : {
+                stripePaymentIntentId: paymentIntentId(
+                  stripeSession.payment_intent,
+                ),
+              }),
+        }
+      : nextStatus === 'failed'
+        ? {
+            failedAt: processedAt,
+            failureCode: 'async_payment_failed',
+          }
+        : { expiredAt: processedAt }),
+  };
+
+  const paymentUpdate = await db.collection('payments').updateOne(
+    {
+      _id: payment._id,
+      orderId: order._id,
+      buyerId: order.buyerId,
+      status: 'pending',
+    },
+    { $set: setFields },
+    { session: mongoSession },
+  );
+  const orderUpdate = await db.collection('orders').updateOne(
+    {
+      _id: order._id,
+      buyerId: order.buyerId,
+      status: 'pending',
+      totalMinor: order.totalMinor,
+      currency: order.currency,
+    },
+    {
+      $set: {
+        status: nextStatus,
+        updatedAt: processedAt,
+        ...(nextStatus === 'paid'
+          ? { paidAt: processedAt }
+          : nextStatus === 'failed'
+            ? {
+                failedAt: processedAt,
+                closedReason: 'async_payment_failed',
+              }
+            : {
+                expiredAt: processedAt,
+                closedReason: 'checkout_session_expired',
+              }),
+      },
+    },
+    { session: mongoSession },
+  );
+
+  if (
+    paymentUpdate.modifiedCount !== 1 ||
+    orderUpdate.modifiedCount !== 1
+  ) {
+    throw new PaymentStateChangedError();
+  }
+
+  if (nextStatus === 'paid') {
+    const items = order.items as FulfillmentItem[];
+    const entitlements = items.map((item) => {
+      const productId = validObjectId(item.productId);
+      const sellerId = validObjectId(item.sellerId);
+      const orderItemId = validObjectId(item._id);
+      if (productId === null || sellerId === null || orderItemId === null) {
+        throw unavailable('The order snapshot cannot be fulfilled.');
+      }
+      return {
+        _id: new ObjectId(),
+        buyerId: order.buyerId,
+        productId,
+        orderId: order._id,
+        orderItemId,
+        sellerId,
+        productVersion: item.productVersion,
+        status: 'active',
+        grantedAt: processedAt,
+      };
+    });
+    await db
+      .collection('entitlements')
+      .insertMany(entitlements, { ordered: true, session: mongoSession });
+    await updateOrderCart(db, order, processedAt, mongoSession);
+  }
 }
 
 function logWebhook(
@@ -507,104 +628,27 @@ export function createPaymentWebhookService(
 
           if (receiptOutcome === 'awaiting_async_payment') return receiptOutcome;
 
-          const nextStatus =
+          const nextStatus: TerminalPaymentStatus =
             receiptOutcome === 'fulfilled'
               ? 'paid'
               : receiptOutcome === 'failed'
                 ? 'failed'
                 : 'expired';
-          const setFields: Record<string, unknown> = {
-            status: nextStatus,
-            updatedAt: processedAt,
-            ...(nextStatus === 'paid'
-              ? {
-                  paidAt: processedAt,
-                  ...(paymentIntentId(stripeSession.payment_intent) === undefined
-                    ? {}
-                    : {
-                        stripePaymentIntentId: paymentIntentId(
-                          stripeSession.payment_intent,
-                        ),
-                      }),
-                }
-              : nextStatus === 'failed'
-                ? {
-                    failedAt: processedAt,
-                    failureCode: 'async_payment_failed',
-                  }
-                : { expiredAt: processedAt }),
-          };
-
-          const paymentUpdate = await db.collection('payments').updateOne(
-            {
-              _id: payment._id,
-              orderId: order._id,
-              buyerId: order.buyerId,
-              status: 'pending',
-            },
-            { $set: setFields },
-            { session: mongoSession },
-          );
-          const orderUpdate = await db.collection('orders').updateOne(
-            {
-              _id: order._id,
-              buyerId: order.buyerId,
-              status: 'pending',
-              totalMinor: order.totalMinor,
-              currency: order.currency,
-            },
-            {
-              $set: {
-                status: nextStatus,
-                updatedAt: processedAt,
-                ...(nextStatus === 'paid'
-                  ? { paidAt: processedAt }
-                  : nextStatus === 'failed'
-                    ? {
-                        failedAt: processedAt,
-                        closedReason: 'async_payment_failed',
-                      }
-                    : {
-                        expiredAt: processedAt,
-                        closedReason: 'checkout_session_expired',
-                      }),
-              },
-            },
-            { session: mongoSession },
-          );
-
-          if (
-            paymentUpdate.modifiedCount !== 1 ||
-            orderUpdate.modifiedCount !== 1
-          ) {
-            throw unavailable('Payment state changed during webhook processing.');
-          }
-
-          if (nextStatus === 'paid') {
-            const items = order.items as FulfillmentItem[];
-            const entitlements = items.map((item) => {
-              const productId = validObjectId(item.productId);
-              const sellerId = validObjectId(item.sellerId);
-              const orderItemId = validObjectId(item._id);
-              if (productId === null || sellerId === null || orderItemId === null) {
-                throw unavailable('The order snapshot cannot be fulfilled.');
-              }
-              return {
-                _id: new ObjectId(),
-                buyerId: order.buyerId,
-                productId,
-                orderId: order._id,
-                orderItemId,
-                sellerId,
-                productVersion: item.productVersion,
-                status: 'active',
-                grantedAt: processedAt,
-              };
-            });
-            await db
-              .collection('entitlements')
-              .insertMany(entitlements, { ordered: true, session: mongoSession });
-            await updateOrderCart(db, order, processedAt, mongoSession);
+          try {
+            await applySessionTransition(
+              db,
+              payment,
+              order,
+              nextStatus,
+              stripeSession,
+              mongoSession,
+              processedAt,
+            );
+          } catch (error) {
+            if (error instanceof PaymentStateChangedError) {
+              throw unavailable('Payment state changed during webhook processing.');
+            }
+            throw error;
           }
 
           return receiptOutcome;

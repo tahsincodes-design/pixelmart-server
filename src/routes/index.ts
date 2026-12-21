@@ -6,6 +6,7 @@ import { verifyAdmin, verifyToken } from '../modules/auth/middleware.js';
 import {
   createCategoriesAdminRouter,
   createCategoriesPublicRouter,
+  createCategoriesSellerRouter,
 } from '../modules/categories/categories.routes.js';
 import { createCategoriesService } from '../modules/categories/categories.service.js';
 import { createCatalogRouter } from '../modules/catalog/catalog.routes.js';
@@ -66,6 +67,10 @@ export function createApiV1Router(dependencies: ApiV1RouterDependencies = {}): R
   router.use(
     '/seller/products',
     createSellerProductsRouter(getSellerProductsService),
+  );
+  router.use(
+    '/seller/categories',
+    createCategoriesSellerRouter(getCategoriesService),
   );
 
   // Admin category governance: authenticated, unblocked Admin only.

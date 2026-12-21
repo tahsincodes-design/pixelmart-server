@@ -8,6 +8,7 @@ import type {
   AdminCategoryListQuery,
   CategoryIdParams,
   CreateCategoryBody,
+  CreateSellerCategoryBody,
   DeleteCategoryBody,
   PublicCategoryListQuery,
   UpdateCategoryBody,
@@ -17,6 +18,7 @@ export interface CategoriesController {
   listPublic: RequestHandler;
   listAdmin: RequestHandler;
   create: RequestHandler;
+  createSeller: RequestHandler;
   update: RequestHandler;
   remove: RequestHandler;
 }
@@ -56,6 +58,13 @@ export function createCategoriesController(
       const principal = requirePrincipal(req);
       const body = validated<CreateCategoryBody>(req, 'body');
       const category = await getService().createCategory(principal, body);
+      sendData(res, 201, category);
+    },
+
+    async createSeller(req, res) {
+      const principal = requirePrincipal(req);
+      const body = validated<CreateSellerCategoryBody>(req, 'body');
+      const category = await getService().createSellerCategory(principal, body);
       sendData(res, 201, category);
     },
 

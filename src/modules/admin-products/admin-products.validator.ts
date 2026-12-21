@@ -23,6 +23,7 @@ export const productModerationBodySchema = z
   .strictObject({
     action: z.enum(['approve', 'reject', 'unpublish']),
     reason: trimmedStringSchema(0, 1000).optional(),
+    categoryId: objectIdSchema.optional(),
   })
   .superRefine((value, context) => {
     if (
@@ -33,6 +34,13 @@ export const productModerationBodySchema = z
         code: 'custom',
         path: ['reason'],
         message: 'A reason is required for rejection and takedown.',
+      });
+    }
+    if (value.action !== 'approve' && value.categoryId !== undefined) {
+      context.addIssue({
+        code: 'custom',
+        path: ['categoryId'],
+        message: 'A category can only be reassigned when approving a product.',
       });
     }
   });

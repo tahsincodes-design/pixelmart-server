@@ -30,8 +30,10 @@ test('OpenAPI 3.1 contract covers orders, checkout, catalog, governance and sell
     '/api/v1/orders',
     '/api/v1/orders/{id}',
     '/api/v1/orders/{id}/payment-status',
+    '/api/v1/orders/{id}/reconcile',
     '/api/v1/products',
     '/api/v1/products/{slug}',
+    '/api/v1/seller/categories',
     '/api/v1/seller/products',
     '/api/v1/seller/products/{id}',
     '/api/v1/seller/products/{id}/archive',
@@ -51,6 +53,14 @@ test('OpenAPI 3.1 contract covers orders, checkout, catalog, governance and sell
   assert.deepEqual(Object.keys(paths['/api/v1/admin/products/{id}'] ?? {}).sort(), ['get']);
   assert.deepEqual(
     Object.keys(paths['/api/v1/admin/products/{id}/moderation'] ?? {}).sort(),
+    ['post'],
+  );
+  assert.deepEqual(
+    Object.keys(paths['/api/v1/orders/{id}/reconcile'] ?? {}).sort(),
+    ['post'],
+  );
+  assert.deepEqual(
+    Object.keys(paths['/api/v1/seller/categories'] ?? {}).sort(),
     ['post'],
   );
 
@@ -124,6 +134,8 @@ test('GET /api/v1/openapi.json serves the read-only contract in non-production',
     assert.ok('/api/v1/admin/products/{id}/moderation' in body.paths);
     assert.ok('/api/v1/seller/products/{id}/submit' in body.paths);
     assert.ok('/api/v1/seller/products/{id}/deliverable' in body.paths);
+    assert.ok('/api/v1/seller/categories' in body.paths);
+    assert.ok('/api/v1/orders/{id}/reconcile' in body.paths);
     assert.ok('/api/v1/downloads/{productId}' in body.paths);
   } finally {
     await new Promise<void>((resolve, reject) => {

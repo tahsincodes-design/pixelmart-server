@@ -13,12 +13,18 @@ import { toAdminCategory, toCategoryPublic, type CategoryDocument } from './cate
 import {
   createCategoriesAdminRouter,
   createCategoriesPublicRouter,
+  createCategoriesSellerRouter,
 } from './categories.routes.js';
-import { createCategoriesService, type CategoriesService } from './categories.service.js';
+import {
+  createCategoriesService,
+  slugifyCategoryName,
+  type CategoriesService,
+} from './categories.service.js';
 import {
   adminCategoryListQuerySchema,
   categoryIdParamsSchema,
   createCategoryBodySchema,
+  createSellerCategoryBodySchema,
   deleteCategoryBodySchema,
   publicCategoryListQuerySchema,
   updateCategoryBodySchema,
@@ -830,11 +836,255 @@ test('category deletion soft-deletes with active=false and audit fields', async 
   ]);
 });
 
+const sellerPrincipal: AuthenticatedPrincipal = {
+  userId: '67a000000000000000000005',
+  role: 'seller',
+  sessionId: '67a000000000000000000006',
+  blocked: false,
+};
+
+test('seller category submission validates name, optional description and strict bodies', () => {
+  assert.deepEqual(
+    createSellerCategoryBodySchema.parse({
+      name: '  Hand Lettering  ',
+      description: '  Custom lettering kits  ',
+    }),
+    { name: 'Hand Lettering', description: 'Custom lettering kits' },
+  );
+  assert.deepEqual(createSellerCategoryBodySchema.parse({ name: 'AB' }), { name: 'AB' });
+
+  for (const input of [
+    {},
+    { name: ' A ' },
+    { name: 'x'.repeat(61) },
+    { name: 'Valid', description: '' },
+    { name: 'Valid', description: 'x'.repeat(301) },
+    { name: 'Valid', slug: 'taken-over' },
+    { name: 'Valid', active: false },
+    { name: 'Valid', createdBy: sellerPrincipal.userId },
+  ]) {
+    assert.equal(
+      createSellerCategoryBodySchema.safeParse(input).success,
+      false,
+      JSON.stringify(input),
+    );
+  }
+  assert.equal(slugifyCategoryName('  Café & Créative — Ideas!  '), 'cafe-creative-ideas');
+  assert.equal(slugifyCategoryName('???'), '');
+  assert.equal(slugifyCategoryName('a'.repeat(80)).length, 60);
+});
+
+test('seller category creation derives a unique slug and records seller audit fields', async () => {
+  let insertedDoc: CategoryDocument | undefined;
+  const { db, calls } = createFakeCategoriesDb({
+    findCategory: () => null,
+    insertCategory: (doc) => {
+      insertedDoc = doc;
+      return new ObjectId(otherCategoryIdHex);
+    },
+  });
+  const service = createCategoriesService(db);
+  const created = await service.createSellerCategory(
+    sellerPrincipal,
+    createSellerCategoryBodySchema.parse({
+      name: '  Hand Lettering  ',
+      description: '  Custom lettering kits  ',
+    }),
+  );
+
+  assert.ok(insertedDoc);
+  assert.equal(insertedDoc.name, 'Hand Lettering');
+  assert.equal(insertedDoc.slug, 'hand-lettering');
+  assert.equal(insertedDoc.description, 'Custom lettering kits');
+  assert.equal(insertedDoc.active, true);
+  assert.equal(insertedDoc.createdBy.toHexString(), sellerPrincipal.userId);
+  assert.equal(insertedDoc.updatedBy.toHexString(), sellerPrincipal.userId);
+  assert.equal(insertedDoc.lastChangeReason, 'Added by seller');
+  assert.equal(insertedDoc.deletedAt, null);
+  assert.deepEqual(created, {
+    id: otherCategoryIdHex,
+    name: 'Hand Lettering',
+    slug: 'hand-lettering',
+    description: 'Custom lettering kits',
+  });
+  assert.equal(calls.insertCategory.length, 1);
+});
+
+test('seller category creation rejects duplicate names case-insensitively and suffixes colliding slugs', async () => {
+  let sawNameRegex = false;
+  const duplicateNameDb = createFakeCategoriesDb({
+    findCategory: (filter) => {
+      if (filter.name instanceof RegExp) {
+        sawNameRegex = true;
+        assert.equal(filter.name.test('hand lettering'), true);
+        assert.equal(filter.name.test('Hand Lettering Pro'), false);
+        return categoryDoc({ name: 'Hand Lettering', slug: 'hand-lettering' });
+      }
+      return null;
+    },
+  });
+  await assert.rejects(
+    () =>
+      createCategoriesService(duplicateNameDb.db).createSellerCategory(
+        sellerPrincipal,
+        createSellerCategoryBodySchema.parse({ name: 'Hand Lettering' }),
+      ),
+    (error: unknown) =>
+      error instanceof AppError && error.statusCode === 409 && error.code === 'CONFLICT',
+  );
+  assert.equal(sawNameRegex, true);
+  assert.equal(duplicateNameDb.calls.insertCategory.length, 0);
+
+  let insertedDoc: CategoryDocument | undefined;
+  const slugCollisionDb = createFakeCategoriesDb({
+    findCategory: (filter) => {
+      if (filter.name instanceof RegExp) return null;
+      if (filter.slug === 'hand-lettering' || filter.slug === 'hand-lettering-2') {
+        return categoryDoc({ slug: String(filter.slug) });
+      }
+      return null;
+    },
+    insertCategory: (doc) => {
+      insertedDoc = doc;
+      return new ObjectId(otherCategoryIdHex);
+    },
+  });
+  const created = await createCategoriesService(slugCollisionDb.db).createSellerCategory(
+    sellerPrincipal,
+    createSellerCategoryBodySchema.parse({ name: 'Hand Lettering' }),
+  );
+  assert.equal(created.slug, 'hand-lettering-3');
+  assert.equal(insertedDoc?.slug, 'hand-lettering-3');
+});
+
+test('seller category creation rejects unusable names and non-seller principals before writing', async () => {
+  const unusedDb = createFakeCategoriesDb({
+    findCategory: () => {
+      throw new Error('database should not be called');
+    },
+  });
+  const service = createCategoriesService(unusedDb.db);
+
+  await assert.rejects(
+    () =>
+      service.createSellerCategory(
+        sellerPrincipal,
+        createSellerCategoryBodySchema.parse({ name: '✨✨' }),
+      ),
+    (error: unknown) =>
+      error instanceof AppError && error.statusCode === 400 && error.code === 'VALIDATION_ERROR',
+  );
+
+  for (const principal of [
+    adminPrincipal,
+    { ...sellerPrincipal, role: 'buyer' as const },
+    { ...sellerPrincipal, blocked: true },
+  ]) {
+    await assert.rejects(
+      () =>
+        service.createSellerCategory(
+          principal,
+          createSellerCategoryBodySchema.parse({ name: 'Hand Lettering' }),
+        ),
+      (error: unknown) =>
+        error instanceof AppError &&
+        error.statusCode === 403 &&
+        ['FORBIDDEN', 'ACCOUNT_BLOCKED'].includes(error.code),
+    );
+  }
+
+  const duplicateKey = Object.assign(new Error('E11000 duplicate key'), { code: 11000 });
+  const raceDb = createFakeCategoriesDb({
+    findCategory: () => null,
+    insertCategory: () => {
+      throw duplicateKey;
+    },
+  });
+  await assert.rejects(
+    () =>
+      createCategoriesService(raceDb.db).createSellerCategory(
+        sellerPrincipal,
+        createSellerCategoryBodySchema.parse({ name: 'Hand Lettering' }),
+      ),
+    (error: unknown) =>
+      error instanceof AppError && error.statusCode === 409 && error.code === 'CONFLICT',
+  );
+});
+
+test('seller category route enforces seller role and exposes only the public category DTO', async () => {
+  let receivedInput: unknown;
+  const service: CategoriesService = {
+    ...defaultCategoriesService(),
+    createSellerCategory: async (_principal, input) => {
+      receivedInput = input;
+      return toCategoryPublic(
+        categoryDoc({ _id: new ObjectId(otherCategoryIdHex), name: 'Hand Lettering', slug: 'hand-lettering' }),
+      );
+    },
+  };
+  const authenticate: RequestHandler = (req, _res, next) => {
+    const role = req.get('x-test-role') === 'buyer' ? 'buyer' : 'seller';
+    req.principal = { ...sellerPrincipal, role };
+    next();
+  };
+  const authorizeSeller: RequestHandler = (req, _res, next) => {
+    if (req.principal?.role !== 'seller') {
+      next(new AppError(403, 'FORBIDDEN', 'You do not have permission to perform this action.'));
+      return;
+    }
+    next();
+  };
+  const app = express();
+  app.use(requestContext);
+  app.use(express.json());
+  app.use(
+    '/api/v1/seller/categories',
+    createCategoriesSellerRouter(() => service, { authenticate, authorizeSeller }),
+  );
+  app.use(notFoundHandler);
+  app.use(errorHandler);
+
+  const surface = await startSurface(app);
+  try {
+    const created = await fetch(`${surface.baseUrl}/api/v1/seller/categories`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: '  Hand Lettering  ', description: 'Custom lettering kits' }),
+    });
+    assert.equal(created.status, 201);
+    const createdBody = (await created.json()) as { data: Record<string, unknown> };
+    assert.equal(createdBody.data.name, 'Hand Lettering');
+    assert.equal(createdBody.data.slug, 'hand-lettering');
+    assert.deepEqual(Object.keys(createdBody.data).sort(), ['description', 'id', 'name', 'slug']);
+    assert.deepEqual(receivedInput, {
+      name: 'Hand Lettering',
+      description: 'Custom lettering kits',
+    });
+
+    const forbidden = await fetch(`${surface.baseUrl}/api/v1/seller/categories`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-test-role': 'buyer' },
+      body: JSON.stringify({ name: 'Not Allowed' }),
+    });
+    assert.equal(forbidden.status, 403);
+
+    const invalid = await fetch(`${surface.baseUrl}/api/v1/seller/categories`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: 'Valid', active: false }),
+    });
+    assert.equal(invalid.status, 400);
+  } finally {
+    await surface.close();
+  }
+});
+
 function defaultCategoriesService(): CategoriesService {
   return {
     listPublic: async () => ({ data: [], meta: { page: 1, limit: 20, total: 0, totalPages: 0 } }),
     listAdmin: async () => ({ data: [], meta: { page: 1, limit: 20, total: 0, totalPages: 0 } }),
     createCategory: async () => toAdminCategory(categoryDoc()),
+    createSellerCategory: async () => toCategoryPublic(categoryDoc()),
     updateCategory: async () => toAdminCategory(categoryDoc()),
     deleteCategory: async () => undefined,
   };

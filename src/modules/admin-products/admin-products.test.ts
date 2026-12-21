@@ -23,6 +23,8 @@ const sellerBId = new ObjectId('67a000000000000000000002');
 const productAId = new ObjectId('67b000000000000000000001');
 const productBId = new ObjectId('67b000000000000000000002');
 const categoryId = new ObjectId('67c000000000000000000001');
+const otherCategoryId = new ObjectId('67c000000000000000000002');
+const inactiveCategoryId = new ObjectId('67c000000000000000000003');
 const privateKey = `deliverables/${sellerAId.toHexString()}/${productAId.toHexString()}/secret.pdf`;
 const uploadedAt = new Date('2026-12-01T10:00:00.000Z');
 const preview = {
@@ -32,6 +34,11 @@ const preview = {
   height: 800,
   sortOrder: 0,
 };
+
+const activeCategoryRecords = [
+  { _id: categoryId, name: 'UI Kits', slug: 'ui-kits' },
+  { _id: otherCategoryId, name: 'Email Templates', slug: 'email-templates' },
+];
 
 function principal(
   userId: ObjectId = adminId,
@@ -127,17 +134,19 @@ function fakeDatabase(initial: SellerProductDocument[]) {
 
   const categories = {
     async findOne(filter: Record<string, unknown>) {
-      if (filter._id instanceof ObjectId && filter._id.equals(categoryId) &&
-        filter.active === true && filter.deletedAt === null) {
-        return { _id: categoryId, name: 'UI Kits', slug: 'ui-kits' };
-      }
-      return null;
+      return activeCategoryRecords.find(
+        (category) =>
+          filter._id instanceof ObjectId &&
+          category._id.equals(filter._id) &&
+          filter.active === true &&
+          filter.deletedAt === null,
+      ) ?? null;
     },
     find(filter: Record<string, unknown>) {
       const ids = (filter._id as { $in?: ObjectId[] } | undefined)?.$in ?? [];
-      return cursor(ids.some((id) => id.equals(categoryId))
-        ? [{ _id: categoryId, name: 'UI Kits', slug: 'ui-kits' }]
-        : []);
+      return cursor(activeCategoryRecords.filter((category) =>
+        ids.some((id) => id.equals(category._id)),
+      ));
     },
   };
   const users = {
@@ -216,6 +225,33 @@ test('rejection and takedown require a non-empty reason', () => {
   assert.equal(productModerationBodySchema.safeParse({ action: 'reject', reason: '   ' }).success, false);
   assert.equal(productModerationBodySchema.safeParse({ action: 'unpublish', reason: 'Policy breach' }).success, true);
   assert.equal(productModerationBodySchema.safeParse({ action: 'approve', reason: '  ' }).success, true);
+  assert.equal(
+    productModerationBodySchema.safeParse({
+      action: 'approve',
+      categoryId: otherCategoryId.toHexString(),
+    }).success,
+    true,
+  );
+  assert.equal(
+    productModerationBodySchema.safeParse({ action: 'approve', categoryId: 'bad-id' }).success,
+    false,
+  );
+  assert.equal(
+    productModerationBodySchema.safeParse({
+      action: 'reject',
+      reason: 'Wrong category',
+      categoryId: otherCategoryId.toHexString(),
+    }).success,
+    false,
+  );
+  assert.equal(
+    productModerationBodySchema.safeParse({
+      action: 'unpublish',
+      reason: 'Policy breach',
+      categoryId: otherCategoryId.toHexString(),
+    }).success,
+    false,
+  );
 });
 
 test('admin authorization, list filters and DTOs keep storage keys and seller email private', async () => {
@@ -272,6 +308,63 @@ test('approval validates prerequisites, records actor and snapshot, and publishe
     (error: unknown) => error instanceof AppError && error.code === 'INVALID_STATE',
   );
   assert.equal(fake.updateCount, 1);
+});
+
+test('approval can reassign the product to another active category before publishing', async () => {
+  const fake = fakeDatabase([productDocument()]);
+  const service = createAdminProductsService(fake.db);
+  const approved = await service.moderate(principal(), productAId.toHexString(), {
+    action: 'approve',
+    categoryId: otherCategoryId.toHexString(),
+  });
+
+  assert.equal(approved.status, 'approved');
+  assert.equal(approved.published, true);
+  assert.equal(approved.category?.id, otherCategoryId.toHexString());
+  assert.equal(approved.category?.name, 'Email Templates');
+  const saved = fake.current();
+  assert.equal(saved?.categoryId.equals(otherCategoryId), true);
+  assert.equal(saved?.versionHistory?.[0]?.categoryId.equals(otherCategoryId), true);
+  assert.equal(saved?.versionHistory?.[0]?.categoryName, 'Email Templates');
+});
+
+test('approval rejects an inactive or unknown category override without writing', async () => {
+  const fake = fakeDatabase([productDocument()]);
+  const service = createAdminProductsService(fake.db);
+
+  for (const category of [inactiveCategoryId, new ObjectId('67c000000000000000000099')]) {
+    await assert.rejects(
+      () =>
+        service.moderate(principal(), productAId.toHexString(), {
+          action: 'approve',
+          categoryId: category.toHexString(),
+        }),
+      (error: unknown) =>
+        error instanceof AppError &&
+        error.statusCode === 400 &&
+        error.code === 'INVALID_INPUT',
+    );
+  }
+  assert.equal(fake.updateCount, 0);
+  assert.equal(fake.current()?.status, 'pending_review');
+});
+
+test('rejection refuses a category override even when called without the HTTP validator', async () => {
+  const fake = fakeDatabase([productDocument()]);
+  const service = createAdminProductsService(fake.db);
+  await assert.rejects(
+    () =>
+      service.moderate(principal(), productAId.toHexString(), {
+        action: 'reject',
+        reason: 'Wrong category',
+        categoryId: otherCategoryId.toHexString(),
+      }),
+    (error: unknown) =>
+      error instanceof AppError &&
+      error.statusCode === 400 &&
+      error.code === 'VALIDATION_ERROR',
+  );
+  assert.equal(fake.updateCount, 0);
 });
 
 test('approval refuses a missing private deliverable without writing', async () => {

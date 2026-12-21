@@ -13,6 +13,7 @@ import {
   adminCategoryListQuerySchema,
   categoryIdParamsSchema,
   createCategoryBodySchema,
+  createSellerCategoryBodySchema,
   deleteCategoryBodySchema,
   publicCategoryListQuerySchema,
   updateCategoryBodySchema,
@@ -33,6 +34,7 @@ import { downloadProductIdParamsSchema } from './modules/downloads/downloads.dto
 import {
   orderIdParamsSchema,
   orderListQuerySchema,
+  orderReconcileBodySchema,
   orderSchema,
   orderStatusSchema,
 } from './modules/orders/orders.dto.js';
@@ -213,6 +215,10 @@ export function buildOpenApiDocument(): JsonObject {
         name: 'Seller Products',
         description: 'Seller-owned product management and lifecycle actions.',
       },
+      {
+        name: 'Seller Categories',
+        description: 'Seller-submitted custom product categories.',
+      },
     ],
     paths: {
       '/api/v1/categories': {
@@ -359,6 +365,27 @@ export function buildOpenApiDocument(): JsonObject {
           },
         },
       },
+      '/api/v1/orders/{id}/reconcile': {
+        post: {
+          operationId: 'reconcileOrderPayment',
+          tags: ['Orders'],
+          summary: 'Verify and reconcile a Stripe payment for an owned order',
+          description:
+            'Retrieves the stored Stripe Checkout Session from Stripe, verifies its order, buyer, amount and currency against the pending order, and idempotently fulfills, expires or leaves it pending. The optional sessionId from the browser return URL must match the stored session and never changes state on its own.',
+          ...securityMetadata([{ bearerAuth: [] }]),
+          parameters: parametersFromObjectSchema(orderIdParamsSchema, 'path'),
+          requestBody: { ...requestBody(orderReconcileBodySchema), required: false },
+          responses: {
+            '200': response('Current order payment and fulfillment status.', singleEnvelope('OrderStatus')),
+            '400': errorResponse('Invalid order id or reconcile request.'),
+            '401': errorResponse('Authentication required.'),
+            '403': errorResponse('Buyer or Seller role required, or account blocked.'),
+            '404': errorResponse('Order not found for the authenticated buyer.'),
+            '409': errorResponse('Order has no matching Stripe checkout session or session details mismatch.'),
+            '503': errorResponse('Stripe verification is unavailable or not configured.'),
+          },
+        },
+      },
       '/api/v1/orders/{id}/payment-status': {
         get: {
           operationId: 'getOrderPaymentStatus',
@@ -445,6 +472,24 @@ export function buildOpenApiDocument(): JsonObject {
             '404': errorResponse('No valid paid entitlement or approved file exists.'),
             '429': errorResponse('Download rate limit exceeded.'),
             '503': errorResponse('Private storage is temporarily unavailable.'),
+          },
+        },
+      },
+      '/api/v1/seller/categories': {
+        post: {
+          operationId: 'createSellerCategory',
+          tags: ['Seller Categories'],
+          summary: 'Submit a custom product category',
+          description:
+            'Creates an active category from a seller-supplied name and optional description. The slug is derived server-side with a unique suffix on collision; case-insensitive duplicate names return 409. Actor and audit fields are server-set, and the category appears in Admin category governance for review or moderation.',
+          ...securityMetadata([{ bearerAuth: [] }]),
+          requestBody: requestBody(createSellerCategoryBodySchema),
+          responses: {
+            '201': response('Created category.', singleEnvelope('CategoryPublic')),
+            '400': errorResponse('Invalid category input.'),
+            '401': errorResponse('Authentication required.'),
+            '403': errorResponse('Seller role required or account blocked.'),
+            '409': errorResponse('A category with this name already exists.'),
           },
         },
       },
@@ -683,7 +728,7 @@ export function buildOpenApiDocument(): JsonObject {
           tags: ['Admin Products'],
           summary: 'Approve, reject or take down a product',
           description:
-            'Requires a pending submission for approve/reject, or an approved product for takedown. Approval validates listing prerequisites, publishes the product and appends a bounded version snapshot. Rejection/takedown reasons are required.',
+            'Requires a pending submission for approve/reject, or an approved product for takedown. Approval validates listing prerequisites, optionally reassigns the product to another active category via categoryId (approve only), publishes the product and appends a bounded version snapshot using the final category. Rejection/takedown reasons are required.',
           ...securityMetadata([{ bearerAuth: [] }]),
           parameters: parametersFromObjectSchema(adminProductIdParamsSchema, 'path'),
           requestBody: requestBody(productModerationBodySchema),

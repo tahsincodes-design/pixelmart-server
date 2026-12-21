@@ -11,6 +11,7 @@ import { AppError } from '../../shared/errors.js';
 import { verifyBuyer } from '../auth/middleware.js';
 import type { StoredOrder, StoredPayment } from '../checkout/checkout.repository.js';
 import { createOrdersRouter } from './orders.routes.js';
+import type { OrdersRouterDependencies } from './orders.routes.js';
 
 const BUYER_ID = new ObjectId('67a000000000000000000001');
 const OTHER_BUYER_ID = new ObjectId('67a000000000000000000002');
@@ -156,6 +157,15 @@ function makeDatabase() {
       }
       if (name === 'payments') {
         return {
+          async findOne(filter: Record<string, unknown>) {
+            return (
+              payments.find(
+                (payment) =>
+                  sameId(filter.orderId, payment.orderId) &&
+                  sameId(filter.buyerId, payment.buyerId),
+              ) ?? null
+            );
+          },
           find(filter: Record<string, unknown>) {
             const ids = (
               filter.orderId as { $in?: ObjectId[] } | undefined
@@ -195,7 +205,7 @@ function makeDatabase() {
   return { db, orders };
 }
 
-function makeApp(db: Db) {
+function makeApp(db: Db, stripe?: OrdersRouterDependencies['stripe']) {
   const app = express();
   const authenticate: RequestHandler = (req, _res, next) => {
     const userId = req.get('x-user-id');
@@ -217,10 +227,12 @@ function makeApp(db: Db) {
     next();
   };
   app.use(requestContext);
+  app.use(express.json());
   app.use('/api/v1/orders', createOrdersRouter({
     getDatabase: () => db,
     authenticate,
     authorizeBuyer: verifyBuyer,
+    ...(stripe === undefined ? {} : { stripe }),
   }));
   app.use(notFoundHandler);
   app.use(errorHandler);
@@ -370,6 +382,84 @@ test('pending and failed orders are not marked as fulfilled purchases', async ()
       assert.equal(body.data.fulfilled, false);
       assert.equal(body.data.items[0]?.downloadAvailable, false);
     }
+  } finally {
+    await surface.close();
+  }
+});
+
+test('reconcile route is buyer-only, validates input and scopes orders to the buyer', async () => {
+  const { db } = makeDatabase();
+  const stripe = {
+    checkout: {
+      sessions: {
+        retrieve: async () => {
+          throw new Error('Stripe must not be called for invalid requests.');
+        },
+      },
+    },
+  } as unknown as OrdersRouterDependencies['stripe'];
+  const surface = await startSurface(makeApp(db, stripe));
+  const url = `${surface.baseUrl}/api/v1/orders/${ORDER_IDS[0]!.toHexString()}/reconcile`;
+  try {
+    const anonymous = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: '{}',
+    });
+    assert.equal(anonymous.status, 401);
+
+    const admin = await fetch(url, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-user-id': BUYER_ID.toHexString(),
+        'x-user-role': 'admin',
+      },
+      body: '{}',
+    });
+    assert.equal(admin.status, 403);
+
+    const invalidField = await fetch(url, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-user-id': BUYER_ID.toHexString(),
+      },
+      body: JSON.stringify({ sessionId: 'cs_test_ok', status: 'paid' }),
+    });
+    assert.equal(invalidField.status, 400);
+
+    const invalidSession = await fetch(url, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-user-id': BUYER_ID.toHexString(),
+      },
+      body: JSON.stringify({ sessionId: 'not-a-stripe-session' }),
+    });
+    assert.equal(invalidSession.status, 400);
+
+    const otherBuyer = await fetch(url, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-user-id': OTHER_BUYER_ID.toHexString(),
+      },
+      body: '{}',
+    });
+    assert.equal(otherBuyer.status, 404);
+
+    const mismatchedSession = await fetch(url, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-user-id': BUYER_ID.toHexString(),
+      },
+      body: JSON.stringify({ sessionId: 'cs_test_other_session' }),
+    });
+    assert.equal(mismatchedSession.status, 409);
+    const errorBody = (await mismatchedSession.json()) as { error: { code: string } };
+    assert.equal(errorBody.error.code, 'INVALID_STATE');
   } finally {
     await surface.close();
   }

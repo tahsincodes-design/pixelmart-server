@@ -10,6 +10,10 @@ export const orderListQuerySchema = z.strictObject({
   ...paginationQueryShape(10),
 });
 
+export const orderReconcileBodySchema = z.strictObject({
+  sessionId: z.string().regex(/^cs_[A-Za-z0-9_]+$/).optional(),
+});
+
 export const orderItemSnapshotSchema = z.strictObject({
   productId: z.string().regex(/^[a-f\d]{24}$/i),
   productSlug: z.string(),
@@ -49,5 +53,6 @@ export const orderStatusSchema = z.strictObject({
 });
 
 export type OrderListQuery = z.infer<typeof orderListQuerySchema>;
+export type OrderReconcileBody = z.infer<typeof orderReconcileBodySchema>;
 export type OrderView = z.infer<typeof orderSchema>;
 export type OrderStatusView = z.infer<typeof orderStatusSchema>;

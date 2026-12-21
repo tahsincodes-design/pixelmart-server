@@ -113,6 +113,20 @@ export async function findCategoryByName(
   return categories(db).findOne(filter, { projection: { _id: 1, name: 1 } });
 }
 
+/** Case-insensitive exact-name lookup used by seller-submitted category creation. */
+export async function findCategoryByNameInsensitive(
+  db: Db,
+  name: string,
+  excludeId?: ObjectId,
+): Promise<CategoryDocument | null> {
+  const filter: Filter<CategoryDocument> = {
+    name: new RegExp(`^${escapeRegex(name)}$`, 'i'),
+    deletedAt: null,
+  };
+  if (excludeId !== undefined) filter._id = { $ne: excludeId };
+  return categories(db).findOne(filter, { projection: { _id: 1, name: 1 } });
+}
+
 export async function insertCategory(
   db: Db,
   doc: NewCategoryDocument,

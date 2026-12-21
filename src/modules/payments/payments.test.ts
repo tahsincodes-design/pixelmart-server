@@ -6,6 +6,7 @@ import express from 'express';
 import { ObjectId, type Db, type Document } from 'mongodb';
 import Stripe from 'stripe';
 import { errorHandler } from '../../middleware/error-handler.js';
+import { AppError } from '../../shared/errors.js';
 import { notFoundHandler } from '../../middleware/not-found.js';
 import { requestContext } from '../../middleware/request-context.js';
 import type {
@@ -14,6 +15,7 @@ import type {
 } from '../checkout/checkout.repository.js';
 import { createPaymentWebhookRouter } from './payments.routes.js';
 import { createPaymentWebhookService } from './payments.service.js';
+import { reconcileOrderPayment } from './payments.reconciliation.js';
 import { getOrderStatus } from '../orders/orders.service.js';
 
 const BUYER_ID = new ObjectId('67a000000000000000000001');
@@ -752,4 +754,245 @@ test('unpaid signed completion never captures payment even if a later status fie
   assert.equal(database.state().payment.status, 'pending');
   assert.equal(database.state().order.status, 'pending');
   assert.equal(database.state().entitlements.length, 0);
+});
+
+function sessionPayload(
+  overrides: Record<string, unknown> = {},
+): Record<string, unknown> {
+  const event = makeEvent('checkout.session.completed');
+  const base = (event.data as { object: Record<string, unknown> }).object;
+  return { ...base, ...overrides };
+}
+
+function reconciliationStripe(
+  outcome:
+    | { session: Record<string, unknown> }
+    | { error: Error },
+  onRetrieve?: (sessionId: string) => void,
+): Pick<Stripe, 'checkout'> {
+  return {
+    checkout: {
+      sessions: {
+        retrieve: async (sessionId: string) => {
+          onRetrieve?.(sessionId);
+          if ('error' in outcome) throw outcome.error;
+          return outcome.session;
+        },
+      },
+    },
+  } as unknown as Pick<Stripe, 'checkout'>;
+}
+
+test('reconcile fulfills a paid Stripe session without webhook delivery and is idempotent', async () => {
+  const database = makeDatabase();
+  const retrieved: string[] = [];
+  const stripeStub = reconciliationStripe(
+    { session: sessionPayload() },
+    (sessionId) => retrieved.push(sessionId),
+  );
+
+  await reconcileOrderPayment(
+    database.db,
+    BUYER_ID,
+    ORDER_ID,
+    { sessionId: 'cs_test_pixelmart_session' },
+    { stripe: stripeStub, now: () => new Date(PROCESSED_AT) },
+  );
+
+  const state = database.state();
+  assert.deepEqual(retrieved, ['cs_test_pixelmart_session']);
+  assert.equal(state.order.status, 'paid');
+  assert.equal(state.payment.status, 'paid');
+  assert.equal(state.payment.stripePaymentIntentId, 'pi_test_pixelmart_intent');
+  assert.equal(state.order.paidAt?.getTime(), PROCESSED_AT.getTime());
+  assert.equal(state.entitlements.length, 1);
+  assert.equal(state.cart.length, 2);
+  const status = await getOrderStatus(database.db, BUYER_ID, ORDER_ID);
+  assert.equal(status.fulfilled, true);
+
+  // A repeat call (e.g. polling retry or webhook arriving later) does not
+  // retrieve Stripe again or grant a second entitlement.
+  await reconcileOrderPayment(
+    database.db,
+    BUYER_ID,
+    ORDER_ID,
+    { sessionId: 'cs_test_pixelmart_session' },
+    { stripe: stripeStub, now: () => new Date(PROCESSED_AT) },
+  );
+  assert.deepEqual(retrieved, ['cs_test_pixelmart_session']);
+
+  const { raw, signature } = signedEvent(makeEvent('checkout.session.completed'));
+  await service(database.db).process(raw, signature);
+  assert.equal(database.state().entitlements.length, 1);
+  assert.equal(database.state().order.status, 'paid');
+});
+
+test('concurrent reconcile and webhook delivery grant exactly one entitlement', async () => {
+  const database = makeDatabase();
+  const stripeStub = reconciliationStripe({ session: sessionPayload() });
+  const { raw, signature } = signedEvent(makeEvent('checkout.session.completed'));
+
+  await Promise.all([
+    reconcileOrderPayment(
+      database.db,
+      BUYER_ID,
+      ORDER_ID,
+      {},
+      { stripe: stripeStub, now: () => new Date(PROCESSED_AT) },
+    ),
+    service(database.db).process(raw, signature),
+    reconcileOrderPayment(
+      database.db,
+      BUYER_ID,
+      ORDER_ID,
+      {},
+      { stripe: stripeStub, now: () => new Date(PROCESSED_AT) },
+    ),
+  ]);
+
+  assert.equal(database.state().order.status, 'paid');
+  assert.equal(database.state().payment.status, 'paid');
+  assert.equal(database.state().entitlements.length, 1);
+});
+
+test('reconcile rejects a mismatched browser session id before contacting Stripe', async () => {
+  const database = makeDatabase();
+  let called = false;
+  const stripeStub = reconciliationStripe(
+    { session: sessionPayload() },
+    () => { called = true; },
+  );
+
+  await assert.rejects(
+    () =>
+      reconcileOrderPayment(
+        database.db,
+        BUYER_ID,
+        ORDER_ID,
+        { sessionId: 'cs_test_different_session' },
+        { stripe: stripeStub },
+      ),
+    (error: unknown) =>
+      error instanceof AppError && error.statusCode === 409 && error.code === 'INVALID_STATE',
+  );
+  assert.equal(called, false);
+  assert.equal(database.state().order.status, 'pending');
+});
+
+test('reconcile refuses sessions whose order, buyer, amount or currency do not match', async (t) => {
+  const scenarios = [
+    { name: 'order', overrides: { client_reference_id: '67a000000000000000000009' } },
+    {
+      name: 'buyer',
+      overrides: {
+        metadata: {
+          orderId: ORDER_ID.toHexString(),
+          buyerId: '67a000000000000000000009',
+        },
+      },
+    },
+    { name: 'amount', overrides: { amount_total: 1201 } },
+    { name: 'currency', overrides: { currency: 'eur' } },
+  ] as const;
+
+  for (const scenario of scenarios) {
+    await t.test(scenario.name, async () => {
+      const database = makeDatabase();
+      await assert.rejects(
+        () =>
+          reconcileOrderPayment(
+            database.db,
+            BUYER_ID,
+            ORDER_ID,
+            {},
+            { stripe: reconciliationStripe({ session: sessionPayload(scenario.overrides) }) },
+          ),
+        (error: unknown) =>
+          error instanceof AppError && error.statusCode === 409 && error.code === 'INVALID_STATE',
+      );
+      assert.equal(database.state().order.status, 'pending');
+      assert.equal(database.state().payment.status, 'pending');
+      assert.equal(database.state().entitlements.length, 0);
+    });
+  }
+});
+
+test('reconcile leaves open or async-pending sessions pending and expires expired ones', async () => {
+  const openDatabase = makeDatabase();
+  await reconcileOrderPayment(
+    openDatabase.db,
+    BUYER_ID,
+    ORDER_ID,
+    {},
+    {
+      stripe: reconciliationStripe({
+        session: sessionPayload({ status: 'open', payment_status: 'unpaid' }),
+      }),
+    },
+  );
+  assert.equal(openDatabase.state().order.status, 'pending');
+  assert.equal(openDatabase.state().payment.status, 'pending');
+
+  const asyncDatabase = makeDatabase();
+  await reconcileOrderPayment(
+    asyncDatabase.db,
+    BUYER_ID,
+    ORDER_ID,
+    {},
+    {
+      stripe: reconciliationStripe({
+        session: sessionPayload({ status: 'complete', payment_status: 'unpaid' }),
+      }),
+    },
+  );
+  assert.equal(asyncDatabase.state().order.status, 'pending');
+
+  const expiredDatabase = makeDatabase();
+  await reconcileOrderPayment(
+    expiredDatabase.db,
+    BUYER_ID,
+    ORDER_ID,
+    {},
+    {
+      stripe: reconciliationStripe({
+        session: sessionPayload({ status: 'expired', payment_status: 'unpaid' }),
+      }),
+      now: () => new Date(PROCESSED_AT),
+    },
+  );
+  assert.equal(expiredDatabase.state().order.status, 'expired');
+  assert.equal(expiredDatabase.state().payment.status, 'expired');
+  assert.equal(expiredDatabase.state().entitlements.length, 0);
+});
+
+test('reconcile scopes lookup to the buyer and maps Stripe outages safely', async () => {
+  const database = makeDatabase();
+  await assert.rejects(
+    () =>
+      reconcileOrderPayment(
+        database.db,
+        new ObjectId('67a000000000000000000009'),
+        ORDER_ID,
+        {},
+        { stripe: reconciliationStripe({ session: sessionPayload() }) },
+      ),
+    (error: unknown) =>
+      error instanceof AppError && error.statusCode === 404 && error.code === 'NOT_FOUND',
+  );
+
+  await assert.rejects(
+    () =>
+      reconcileOrderPayment(
+        database.db,
+        BUYER_ID,
+        ORDER_ID,
+        {},
+        { stripe: reconciliationStripe({ error: new Error('network down') }) },
+      ),
+    (error: unknown) =>
+      error instanceof AppError &&
+      error.statusCode === 503 &&
+      error.code === 'SERVICE_UNAVAILABLE',
+  );
+  assert.equal(database.state().order.status, 'pending');
 });
