@@ -6,6 +6,7 @@ import { createServer } from 'node:http';
 import type { Db } from 'mongodb';
 import { ObjectId } from 'mongodb';
 import { AppError } from '../../shared/errors.js';
+import { authPathGuard, validateProfileUpdate } from './auth.js';
 import {
   authorizeRoles,
   createVerifyToken,
@@ -16,6 +17,34 @@ import {
   type AuthMiddlewareDependencies,
 } from './middleware.js';
 import { authorizeResourceOwner, isResourceOwner } from './policies.js';
+
+test('profile updates accept only a valid name and image URL', () => {
+  assert.doesNotThrow(() =>
+    validateProfileUpdate({
+      name: 'Pixel Mart User',
+      image: 'https://images.example.com/profile.png',
+    }),
+  );
+  assert.doesNotThrow(() => validateProfileUpdate({ image: null }));
+  assert.throws(() =>
+    validateProfileUpdate({ name: 'Pixel Mart User', email: 'new@example.com' }),
+  );
+  assert.throws(() => validateProfileUpdate({ name: 'Pixel Mart User', role: 'admin' }));
+  assert.throws(() => validateProfileUpdate({ name: '   ' }));
+  assert.throws(() => validateProfileUpdate({ image: 'javascript:alert(1)' }));
+});
+
+test('auth path allowlist permits profile updates and still rejects other paths', async () => {
+  assert.equal(
+    await invoke(authPathGuard, { path: '/api/auth/update-user' } as Partial<Request>),
+    undefined,
+  );
+  assert.equal(
+    (await invoke(authPathGuard, { path: '/api/auth/change-email' } as Partial<Request>))
+      ?.statusCode,
+    404,
+  );
+});
 
 function invoke(
   middleware: RequestHandler,

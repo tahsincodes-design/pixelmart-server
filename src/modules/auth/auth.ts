@@ -30,6 +30,54 @@ const CLIENT_MANAGED_FIELDS = [
   'schemaVersion',
 ] as const;
 
+const PROFILE_UPDATE_FIELDS = new Set(['name', 'image']);
+
+export function validateProfileUpdate(body: unknown): void {
+  if (body === null || typeof body !== 'object' || Array.isArray(body)) return;
+
+  const fields = Object.keys(body);
+  if (fields.some((field) => !PROFILE_UPDATE_FIELDS.has(field))) {
+    throw APIError.from('BAD_REQUEST', {
+      code: 'VALIDATION_ERROR',
+      message: 'Only your name and profile image can be updated.',
+    });
+  }
+
+  const name: unknown = Reflect.get(body, 'name');
+  if (
+    name !== undefined &&
+    (typeof name !== 'string' || name.trim().length === 0 || name.trim().length > 100)
+  ) {
+    throw APIError.from('BAD_REQUEST', {
+      code: 'VALIDATION_ERROR',
+      message: 'Name must be between 1 and 100 characters.',
+    });
+  }
+
+  const image: unknown = Reflect.get(body, 'image');
+  if (image !== undefined && image !== null) {
+    let validImageUrl = false;
+    if (typeof image === 'string' && image.length <= 2048) {
+      try {
+        const url = new URL(image);
+        validImageUrl =
+          (url.protocol === 'https:' || url.protocol === 'http:') &&
+          url.username === '' &&
+          url.password === '';
+      } catch {
+        validImageUrl = false;
+      }
+    }
+
+    if (!validImageUrl) {
+      throw APIError.from('BAD_REQUEST', {
+        code: 'VALIDATION_ERROR',
+        message: 'Profile image must be a valid http or https URL.',
+      });
+    }
+  }
+}
+
 const authClientDataGuard = createAuthMiddleware(async (context) => {
   if (context.path !== '/sign-up/email' && context.path !== '/update-user') return;
 
@@ -47,6 +95,11 @@ const authClientDataGuard = createAuthMiddleware(async (context) => {
         message: 'Password must include uppercase and lowercase letters.',
       });
     }
+  }
+
+  if (context.path === '/update-user') {
+    validateProfileUpdate(body);
+    return;
   }
 
   const suppliedFields = CLIENT_MANAGED_FIELDS.filter((field) =>
@@ -68,6 +121,7 @@ const allowedAuthPaths = new Set([
   '/sign-in/email',
   '/sign-out',
   '/get-session',
+  '/update-user',
   '/token',
   '/jwks',
   ...(googleEnabled ? ['/sign-in/social', '/callback/google', '/error'] : []),
