@@ -5,7 +5,18 @@ import {
   catalogSearchBodySchema,
   catalogSearchPlanSchema,
   createCatalogSearchBodySchema,
+  listingAssistantBodySchema,
+  listingAssistantOutputSchema,
 } from './ai.validator.js';
+
+test('listing assistant validates seller input and sanitized draft output contracts', () => {
+  const input = listingAssistantBodySchema.parse({ name: 'Useful UI Kit', category: 'UI Kits', keyFeatures: ['Figma components'], tone: 'professional' });
+  assert.equal(input.tone, 'professional');
+  assert.equal(listingAssistantBodySchema.safeParse({ ...input, extra: true }).success, false);
+  assert.equal(listingAssistantBodySchema.safeParse({ ...input, name: '<script>x</script>' }).success, false);
+  assert.equal(listingAssistantOutputSchema.safeParse({ title: 'Useful UI Kit', description: 'A complete kit for design.', tags: ['figma'], categorySlug: 'ui-kits' }).success, true);
+  assert.equal(listingAssistantOutputSchema.safeParse({ title: '<b>Bad</b>', description: 'A complete kit for design.', tags: ['figma'] }).success, false);
+});
 
 test('catalog search body trims valid queries and rejects malformed shapes', () => {
   assert.deepEqual(catalogSearchBodySchema.parse({ q: '  logo templates under $20  ' }), {

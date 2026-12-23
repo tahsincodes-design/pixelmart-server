@@ -25,6 +25,7 @@ export interface ProductVersionDocument {
   version: number;
   title: string;
   description: string;
+  tags?: string[];
   priceMinor: number;
   currency: string;
   categoryId: ObjectId;
@@ -43,6 +44,7 @@ export interface SellerProductDocument extends Document {
   title: string;
   slug: string;
   description: string;
+  tags?: string[];
   priceMinor: number;
   currency: string;
   previewMedia?: PreviewMedia[];
@@ -77,6 +79,7 @@ export type SellerProductUpdate = Partial<
     | 'title'
     | 'slug'
     | 'description'
+    | 'tags'
     | 'priceMinor'
     | 'currency'
     | 'categoryId'

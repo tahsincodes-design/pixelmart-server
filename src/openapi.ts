@@ -9,6 +9,8 @@ import {
 } from './modules/ai/ai.dto.js';
 import {
   catalogSearchBodySchema,
+  listingAssistantBodySchema,
+  listingAssistantOutputSchema,
 } from './modules/ai/ai.validator.js';
 import {
   adminProductIdParamsSchema,
@@ -311,6 +313,14 @@ export function buildOpenApiDocument(): JsonObject {
             '400': errorResponse('Invalid search query.'),
             '429': errorResponse('AI request rate limit exceeded.'),
           },
+        },
+      },
+      '/api/v1/ai/listing-assistant': {
+        post: {
+          operationId: 'generateSellerListingDraft', tags: ['AI'], summary: 'Generate seller listing copy draft',
+          description: 'Generates editable title, description, tags and an optional active category suggestion. Draft only; this endpoint never saves or publishes a product.',
+          ...securityMetadata([{ bearerAuth: [] }]), requestBody: requestBody(listingAssistantBodySchema),
+          responses: { '200': response('Generated listing draft.', { type: 'object', required: ['data'], properties: { data: schemaRef('ListingAssistantDraft') } }), '400': errorResponse('Invalid listing input.'), '401': errorResponse('Authentication required.'), '403': errorResponse('Seller role required.'), '429': errorResponse('AI request or usage limit exceeded.'), '503': errorResponse('AI provider unavailable.') },
         },
       },
       '/api/v1/cart': {
@@ -873,6 +883,7 @@ export function buildOpenApiDocument(): JsonObject {
         SellerProduct: jsonSchema(sellerProductSchema, 'output'),
         AdminProduct: jsonSchema(adminProductSchema, 'output'),
         CatalogSearchMeta: jsonSchema(catalogSearchMetaSchema, 'output'),
+        ListingAssistantDraft: jsonSchema(listingAssistantOutputSchema, 'output'),
         PaginationMeta: jsonSchema(paginationMetaSchema, 'output'),
         ErrorEnvelope: jsonSchema(errorEnvelopeSchema, 'output'),
       },

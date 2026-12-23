@@ -85,6 +85,8 @@ export function createApiV1Router(dependencies: ApiV1RouterDependencies = {}): R
   router.use(
     '/ai',
     createAiPublicRouter(getCatalogSearchService, {
+      getDatabase: resolveDatabase,
+      getProvider: getAiProvider,
       ...(dependencies.optionalViewer !== undefined
         ? { optionalViewer: dependencies.optionalViewer }
         : {}),

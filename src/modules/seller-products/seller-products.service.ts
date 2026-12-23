@@ -160,6 +160,7 @@ function updateToMongo(
   if (input.priceMinor !== undefined) update.priceMinor = input.priceMinor;
   if (input.previewMedia !== undefined) update.previewMedia = input.previewMedia;
   if (input.releaseNotes !== undefined) update.releaseNotes = input.releaseNotes;
+  if (input.tags !== undefined) update.tags = input.tags;
   if (categoryId !== undefined) update.categoryId = categoryId;
   if (currency !== undefined) update.currency = currency;
   return update;
@@ -229,6 +230,7 @@ export function createSellerProductsService(
         title: input.title,
         slug: input.slug,
         description: input.description,
+        tags: input.tags ?? [],
         priceMinor: input.priceMinor,
         currency: validateCurrency(input.currency, currency),
         previewMedia: input.previewMedia ?? [],

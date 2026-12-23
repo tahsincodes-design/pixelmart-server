@@ -37,7 +37,10 @@ import type {
 
 export const CATALOG_SEARCH_DEFAULT_PAGE = 1;
 export const CATALOG_SEARCH_DEFAULT_LIMIT = 24;
-export const CATALOG_SEARCH_PLAN_MAX_OUTPUT_TOKENS = 200;
+// Bounded plan output budget. Gemini 3 thinking tokens count toward max_tokens
+// (combined with visible output), so CAP-1 keeps headroom above the tiny JSON
+// plan while still honoring the AI_MAX_OUTPUT_TOKENS environment ceiling.
+export const CATALOG_SEARCH_PLAN_MAX_OUTPUT_TOKENS = 2_048;
 export const CATALOG_SEARCH_FALLBACK_NOTICE =
   'AI search is temporarily unavailable. Showing keyword results.';
 export const CATALOG_SEARCH_CAP_FALLBACK_NOTICE =
@@ -183,6 +186,7 @@ export function createCatalogSearchService(
   ): Promise<CatalogSearchResponse> => {
     const { rows, total } = await aggregatePublicProducts(db, {
       keyword: toKeywordFallbackQuery(q),
+      keywordMode: 'substring' as const,
       sort: 'newest',
       skip: 0,
       limit: CATALOG_SEARCH_DEFAULT_LIMIT,
@@ -278,6 +282,7 @@ export function createCatalogSearchService(
 
       const { rows, total } = await aggregatePublicProducts(db, {
         keyword: plan.keywords,
+        keywordMode: 'substring' as const,
         ...(categoryId !== undefined ? { categoryId } : {}),
         ...(plan.minPriceMinor !== undefined
           ? { minPriceMinor: plan.minPriceMinor }

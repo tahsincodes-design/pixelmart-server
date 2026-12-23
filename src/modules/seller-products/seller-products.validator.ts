@@ -48,6 +48,7 @@ const productFields = {
   title: trimmedStringSchema(3, 120),
   slug: normalizedSlugSchema(3, 80),
   description: trimmedStringSchema(10, 10_000),
+  tags: z.array(trimmedStringSchema(1, 30)).max(10).optional(),
   priceMinor: z.number().int().min(1).max(INT32_MAX),
   currency: z
     .string()
@@ -77,6 +78,7 @@ export const updateSellerProductBodySchema = z
     title: productFields.title.optional(),
     slug: productFields.slug.optional(),
     description: productFields.description.optional(),
+    tags: productFields.tags,
     priceMinor: productFields.priceMinor.optional(),
     currency: productFields.currency,
     categoryId: productFields.categoryId.optional(),

@@ -543,6 +543,7 @@ function defaultCatalogService(): CatalogService {
     getPublicProductDetail: async () => {
       throw new AppError(404, 'NOT_FOUND', 'The requested product was not found.');
     },
+    getRecommendations: async () => [],
   };
 }
 

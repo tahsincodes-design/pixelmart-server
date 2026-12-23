@@ -245,13 +245,22 @@ function createFakeDb(options: FakeDbOptions = {}): FakeDbState {
                   ) {
                     return false;
                   }
-                  if (typeof match.$text === 'object' && match.$text !== null) {
-                    const search = String((match.$text as { $search: string }).$search)
-                      .toLowerCase()
-                      .split(/\s+/)
-                      .filter((token) => token.length > 0);
-                    const haystack = `${doc.title} ${doc.description}`.toLowerCase();
-                    if (!search.some((token) => haystack.includes(token))) return false;
+                  // Models a deployment without a MongoDB text index: any
+                  // `$text` stage must fail exactly like the real server.
+                  if ('$text' in match) {
+                    throw new Error('text index required for $text query');
+                  }
+                  const titleFilter = match.title;
+                  if (typeof titleFilter === 'object' && titleFilter !== null) {
+                    const { $regex, $options } = titleFilter as {
+                      $regex?: unknown;
+                      $options?: unknown;
+                    };
+                    if (typeof $regex === 'string') {
+                      const flags =
+                        typeof $options === 'string' ? $options : '';
+                      if (!new RegExp($regex, flags).test(doc.title)) return false;
+                    }
                   }
                   if (typeof match.priceMinor === 'object' && match.priceMinor !== null) {
                     const bounds = match.priceMinor as { $gte?: number; $lte?: number };
@@ -414,7 +423,7 @@ test('natural-language plan interprets budget and category and executes the shar
       published: true,
       deletedAt: null,
       categoryId: CATEGORY_TEMPLATES._id,
-      $text: { $search: 'logo templates' },
+      title: { $regex: 'logo templates', $options: 'i' },
       priceMinor: { $lte: 2000 },
     },
   });
@@ -443,7 +452,7 @@ test('price range and category plan filters are combined with the public predica
   const provider = new MockAiProvider({
     responses: [
       {
-        text: '{"keywords":"ui kits","categorySlug":"ui-kits","minPriceMinor":1000,"maxPriceMinor":3000}',
+        text: '{"keywords":"ui kit","categorySlug":"ui-kits","minPriceMinor":1000,"maxPriceMinor":3000}',
       },
     ],
   });
@@ -454,7 +463,7 @@ test('price range and category plan filters are combined with the public predica
 
   assert.equal(result.meta.aiApplied, true);
   assert.deepEqual(result.meta.plan, {
-    keywords: 'ui kits',
+    keywords: 'ui kit',
     categorySlug: 'ui-kits',
     minPriceMinor: 1000,
     maxPriceMinor: 3000,
@@ -469,7 +478,7 @@ test('price range and category plan filters are combined with the public predica
     published: true,
     deletedAt: null,
     categoryId: CATEGORY_UI_KITS._id,
-    $text: { $search: 'ui kits' },
+    title: { $regex: 'ui kit', $options: 'i' },
     priceMinor: { $gte: 1000, $lte: 3000 },
   });
 });
@@ -536,7 +545,7 @@ test('invalid model responses fall back to keyword search without trusting parti
       status: 'approved',
       published: true,
       deletedAt: null,
-      $text: { $search: 'ui kit' },
+      title: { $regex: 'ui kit', $options: 'i' },
     });
   }
 });
@@ -724,7 +733,93 @@ test('malicious model output cannot inject operators, hidden categories or extra
     status: 'approved',
     published: true,
     deletedAt: null,
-    $text: { $search: 'ui kit' },
+    title: { $regex: 'ui kit', $options: 'i' },
+  });
+});
+
+test('AI-assisted search works without a text index by using substring title matching', async () => {
+  const fake = createFakeDb();
+  const provider = new MockAiProvider({
+    responses: [
+      {
+        text: '{"keywords":"logo templates","categorySlug":"templates","maxPriceMinor":2000}',
+      },
+    ],
+  });
+
+  const result = await createService(fake, provider).searchCatalog({
+    q: 'cheap logo templates under $20',
+    subjectKey: 'user:buyer-1',
+  });
+
+  assert.equal(catalogSearchResponseSchema.safeParse(result).success, true);
+  assert.equal(result.meta.aiApplied, true);
+  assert.equal(result.meta.fallback, null);
+  assert.deepEqual(
+    result.data.map((card) => card.title),
+    ['Minimal Logo Templates'],
+  );
+  const pipeline = fake.productPipelines[0] ?? [];
+  const match = (pipeline[0] as { $match: Record<string, unknown> }).$match;
+  assert.equal('$text' in match, false);
+  assert.deepEqual(match.title, {
+    $regex: 'logo templates',
+    $options: 'i',
+  });
+});
+
+test('keyword fallback works without a text index and escapes regex metacharacters', async () => {
+  const fake = createFakeDb();
+
+  const result = await createService(fake, null).searchCatalog({
+    q: 'ui kit',
+    subjectKey: 'user:buyer-1',
+  });
+
+  assert.equal(catalogSearchResponseSchema.safeParse(result).success, true);
+  assert.equal(result.meta.aiApplied, false);
+  assert.equal(result.meta.fallback, 'keyword');
+  assert.equal(result.meta.notice, CATALOG_SEARCH_FALLBACK_NOTICE);
+  assert.deepEqual(
+    result.data.map((card) => card.title),
+    ['Editorial UI Kit'],
+  );
+  for (const hidden of [
+    'Secret Draft UI Kit',
+    'Unpublished UI Kit',
+    'Deleted UI Kit',
+    'Rejected UI Kit',
+  ]) {
+    assert.equal(JSON.stringify(result).includes(hidden), false, `leaked ${hidden}`);
+  }
+  const fallbackMatch = (
+    (fake.productPipelines[0] ?? [])[0] as {
+      $match: Record<string, unknown>;
+    }
+  ).$match;
+  assert.equal('$text' in fallbackMatch, false);
+  assert.deepEqual(fallbackMatch.title, {
+    $regex: 'ui kit',
+    $options: 'i',
+  });
+
+  const metacharFake = createFakeDb();
+  const metacharResult = await createService(metacharFake, null).searchCatalog({
+    q: 'editorial (ui) kit',
+    subjectKey: 'user:buyer-1',
+  });
+  assert.equal(metacharResult.meta.aiApplied, false);
+  assert.equal(metacharResult.meta.fallback, 'keyword');
+  assert.deepEqual(metacharResult.data, []);
+  const metacharMatch = (
+    (metacharFake.productPipelines[0] ?? [])[0] as {
+      $match: Record<string, unknown>;
+    }
+  ).$match;
+  assert.equal('$text' in metacharMatch, false);
+  assert.deepEqual(metacharMatch.title, {
+    $regex: 'editorial \\(ui\\) kit',
+    $options: 'i',
   });
 });
 

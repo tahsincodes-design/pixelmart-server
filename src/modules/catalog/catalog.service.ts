@@ -16,6 +16,7 @@ import {
   aggregatePublicProducts,
   findPublicCategoryIdBySlug,
   findPublicProductBySlug,
+  findRelatedPublicProducts,
   hasActiveEntitlement,
 } from './catalog.repository.js';
 import type { CatalogListQuery } from './catalog.validator.js';
@@ -26,6 +27,7 @@ export interface CatalogService {
     slug: string,
     principal?: AuthenticatedPrincipal,
   ): Promise<PublicProductDetail>;
+  getRecommendations(slug: string): Promise<PublicProductCard[]>;
 }
 
 function isViewerEligible(
@@ -88,6 +90,19 @@ export function createCatalogService(db: Db): CatalogService {
       }
 
       return toPublicProductDetail(row, viewer);
+    },
+
+    async getRecommendations(slug) {
+      const source = await findPublicProductBySlug(db, slug);
+      if (source === null) throw new AppError(404, 'NOT_FOUND', 'The requested product was not found.');
+      const rows = await findRelatedPublicProducts(db, source, 8);
+      const seen = new Set<string>();
+      return rows.filter((row) => {
+        const id = row._id.toHexString();
+        if (id === source._id.toHexString() || seen.has(id)) return false;
+        seen.add(id);
+        return true;
+      }).slice(0, 8).map(toPublicProductCard);
     },
   };
 }

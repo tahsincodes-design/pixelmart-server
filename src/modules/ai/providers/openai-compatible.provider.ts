@@ -37,6 +37,16 @@ function chatCompletionsUrl(baseUrl: string): string {
     : `${normalized}/chat/completions`;
 }
 
+/**
+ * Gemini 3 models think by default. Their OpenAI-compatible endpoint counts
+ * thinking tokens against max_tokens, and "minimal" is rejected on 3.8 Flash,
+ * so send the lowest supported reasoning effort to avoid starving the JSON
+ * answer. Other OpenAI-compatible models do not accept this parameter.
+ */
+function supportsGeminiLowReasoningEffort(model: string): boolean {
+  return /^gemini-3(?:\.\d+)?(?:-|$)/i.test(model.trim());
+}
+
 function toTokenCount(value: unknown): number | undefined {
   if (typeof value !== 'number' || !Number.isInteger(value) || value < 0) return undefined;
   return value;
@@ -81,6 +91,7 @@ export class OpenAICompatibleProvider implements AiProvider {
   private readonly endpoint: string;
   private readonly apiKey: string;
   private readonly model: string;
+  private readonly reasoningEffort: 'low' | null;
   private readonly timeoutMs: number;
   private readonly maxOutputTokens: number;
   private readonly maxOutputChars: number;
@@ -103,6 +114,9 @@ export class OpenAICompatibleProvider implements AiProvider {
     this.endpoint = chatCompletionsUrl(config.aiBaseUrl);
     this.apiKey = config.aiApiKey;
     this.model = config.aiModel;
+    this.reasoningEffort = supportsGeminiLowReasoningEffort(config.aiModel)
+      ? 'low'
+      : null;
     this.timeoutMs = config.aiTimeoutMs;
     this.maxOutputTokens = config.aiMaxOutputTokens;
     this.maxOutputChars = config.aiMaxOutputChars;
@@ -139,6 +153,9 @@ export class OpenAICompatibleProvider implements AiProvider {
           max_tokens: Math.max(1, Math.min(input.maxOutputTokens, this.maxOutputTokens)),
           temperature: 0,
           response_format: { type: 'json_object' },
+          ...(this.reasoningEffort !== null
+            ? { reasoning_effort: this.reasoningEffort }
+            : {}),
         }),
         signal: controller.signal,
       });

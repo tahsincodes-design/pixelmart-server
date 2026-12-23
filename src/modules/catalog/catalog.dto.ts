@@ -55,6 +55,7 @@ export interface PublicProductRow {
   previewMedia?: unknown;
   createdAt: Date;
   updatedAt: Date;
+  tags?: string[];
   category: {
     _id: ObjectId;
     name: string;

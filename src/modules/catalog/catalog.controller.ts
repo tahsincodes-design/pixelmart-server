@@ -7,6 +7,7 @@ import type { CatalogListQuery, ProductSlugParams } from './catalog.validator.js
 export interface CatalogController {
   list: RequestHandler;
   detail: RequestHandler;
+  recommendations: RequestHandler;
 }
 
 export function createCatalogController(
@@ -25,6 +26,12 @@ export function createCatalogController(
       const params = validated<ProductSlugParams>(req, 'params');
       const detail = await getService().getPublicProductDetail(params.slug, req.principal);
       res.status(200).json({ data: detail });
+    },
+    async recommendations(req, res) {
+      setNoStore(res);
+      const params = validated<ProductSlugParams>(req, 'params');
+      const products = await getService().getRecommendations(params.slug);
+      res.status(200).json({ data: products });
     },
   };
 }

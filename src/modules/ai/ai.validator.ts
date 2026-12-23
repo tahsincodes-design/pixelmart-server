@@ -3,6 +3,7 @@ import { env } from '../../config/env.js';
 import { INT32_MAX, SLUG_PATTERN } from '../../shared/validation.js';
 import {
   aiPlainTextInputSchema,
+  aiOptionalPlainTextInputSchema,
   containsUnsafeControlCharacters,
 } from './ai.validation.js';
 
@@ -26,6 +27,26 @@ export const catalogSearchBodySchema = createCatalogSearchBodySchema(
 );
 
 export type CatalogSearchBody = z.infer<typeof catalogSearchBodySchema>;
+
+export const listingAssistantBodySchema = z.strictObject({
+  name: aiPlainTextInputSchema(120).refine((value) => !/[<>]/.test(value), 'Must be plain text.'),
+  category: aiPlainTextInputSchema(60).refine((value) => !/[<>]/.test(value), 'Must be plain text.'),
+  keyFeatures: z.array(aiPlainTextInputSchema(160).refine((value) => !/[<>]/.test(value), 'Must be plain text.')).min(1).max(12),
+  description: aiOptionalPlainTextInputSchema(10_000).refine((value) => value === undefined || !/[<>]/.test(value), 'Must be plain text.'),
+  tone: z.enum(['professional', 'friendly', 'concise']).default('professional'),
+});
+export type ListingAssistantBody = z.infer<typeof listingAssistantBodySchema>;
+
+const safeListingText = (max: number) => z.string().trim().min(1).max(max)
+  .refine((value) => !containsUnsafeControlCharacters(value), 'Text contains control characters.')
+  .refine((value) => !/[<>]/.test(value), 'Text must be plain text.');
+export const listingAssistantOutputSchema = z.strictObject({
+  title: safeListingText(120).refine((value) => value.length >= 3),
+  description: safeListingText(10_000).refine((value) => value.length >= 10),
+  tags: z.array(safeListingText(30)).min(1).max(10),
+  categorySlug: z.string().regex(SLUG_PATTERN).optional(),
+});
+export type ListingAssistantOutput = z.infer<typeof listingAssistantOutputSchema>;
 
 const KEYWORD_ALLOWED_PATTERN =
   /^[\p{L}\p{M}\p{N}][\p{L}\p{M}\p{N} &'’.,+\-()/]*$/u;

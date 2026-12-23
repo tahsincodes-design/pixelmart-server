@@ -36,6 +36,11 @@ export function createCatalogRouter(
     controller.list,
   );
   router.get(
+    '/:slug/recommendations',
+    validateRequest({ params: productSlugParamsSchema }),
+    controller.recommendations,
+  );
+  router.get(
     '/:slug',
     optionalViewer,
     validateRequest({ params: productSlugParamsSchema }),

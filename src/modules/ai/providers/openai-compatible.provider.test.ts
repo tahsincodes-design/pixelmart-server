@@ -65,6 +65,7 @@ test('openai-compatible provider sends a bounded chat completion request and par
     max_tokens: number;
     temperature: number;
     response_format: { type: string };
+    reasoning_effort?: string;
   };
   assert.equal(body.model, 'test-model');
   assert.deepEqual(body.messages, [
@@ -74,6 +75,30 @@ test('openai-compatible provider sends a bounded chat completion request and par
   assert.equal(body.max_tokens, 600);
   assert.equal(body.temperature, 0);
   assert.deepEqual(body.response_format, { type: 'json_object' });
+  assert.equal('reasoning_effort' in body, false);
+});
+
+test('openai-compatible provider sets low reasoning effort for Gemini 3 thinking models', async () => {
+  let requestBody: Record<string, unknown> = {};
+  const fetchImpl = (async (_url: string | URL | Request, init?: RequestInit) => {
+    requestBody = JSON.parse(String(init?.body)) as Record<string, unknown>;
+    return new Response(
+      JSON.stringify({ choices: [{ message: { content: '{"keywords":"ui kit"}' } }] }),
+      { status: 200, headers: { 'Content-Type': 'application/json' } },
+    );
+  }) as typeof fetch;
+
+  const provider = new OpenAICompatibleProvider(
+    config({ aiModel: 'gemini-3.8-flash' }),
+    { fetchImpl },
+  );
+  await provider.generate(input({ maxOutputTokens: 600 }));
+
+  assert.equal(requestBody.model, 'gemini-3.8-flash');
+  assert.equal(requestBody.max_tokens, 600);
+  assert.equal(requestBody.temperature, 0);
+  assert.deepEqual(requestBody.response_format, { type: 'json_object' });
+  assert.equal(requestBody.reasoning_effort, 'low');
 });
 
 test('openai-compatible provider accepts a base URL that already ends in chat/completions', async () => {

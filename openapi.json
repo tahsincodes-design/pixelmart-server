@@ -388,6 +388,142 @@
         }
       }
     },
+    "/api/v1/ai/listing-assistant": {
+      "post": {
+        "operationId": "generateSellerListingDraft",
+        "tags": [
+          "AI"
+        ],
+        "summary": "Generate seller listing copy draft",
+        "description": "Generates editable title, description, tags and an optional active category suggestion. Draft only; this endpoint never saves or publishes a product.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 120
+                  },
+                  "category": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 60
+                  },
+                  "keyFeatures": {
+                    "minItems": 1,
+                    "maxItems": 12,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 160
+                    }
+                  },
+                  "description": {
+                    "type": "string",
+                    "maxLength": 10000
+                  },
+                  "tone": {
+                    "default": "professional",
+                    "type": "string",
+                    "enum": [
+                      "professional",
+                      "friendly",
+                      "concise"
+                    ]
+                  }
+                },
+                "required": [
+                  "name",
+                  "category",
+                  "keyFeatures"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Generated listing draft.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/ListingAssistantDraft"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid listing input.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Seller role required.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "AI request or usage limit exceeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "AI provider unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/cart": {
       "get": {
         "operationId": "getCart",
@@ -1607,6 +1743,15 @@
                     "minLength": 10,
                     "maxLength": 10000
                   },
+                  "tags": {
+                    "maxItems": 10,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 30
+                    }
+                  },
                   "priceMinor": {
                     "type": "integer",
                     "minimum": 1,
@@ -1870,6 +2015,15 @@
                     "type": "string",
                     "minLength": 10,
                     "maxLength": 10000
+                  },
+                  "tags": {
+                    "maxItems": 10,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 30
+                    }
                   },
                   "priceMinor": {
                     "type": "integer",
@@ -4175,6 +4329,12 @@
           "description": {
             "type": "string"
           },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
           "priceMinor": {
             "type": "number"
           },
@@ -4319,6 +4479,7 @@
           "title",
           "slug",
           "description",
+          "tags",
           "priceMinor",
           "currency",
           "previewMedia",
@@ -4353,6 +4514,12 @@
           },
           "description": {
             "type": "string"
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           },
           "priceMinor": {
             "type": "number"
@@ -4555,6 +4722,7 @@
           "title",
           "slug",
           "description",
+          "tags",
           "priceMinor",
           "currency",
           "previewMedia",
@@ -4651,6 +4819,41 @@
           "totalPages",
           "aiApplied",
           "fallback"
+        ],
+        "additionalProperties": false
+      },
+      "ListingAssistantDraft": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "description": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 10000
+          },
+          "tags": {
+            "minItems": 1,
+            "maxItems": 10,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 30
+            }
+          },
+          "categorySlug": {
+            "type": "string",
+            "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+          }
+        },
+        "required": [
+          "title",
+          "description",
+          "tags"
         ],
         "additionalProperties": false
       },

@@ -136,7 +136,7 @@ export function buildCatalogDetailPipeline(slug: string): Document[] {
   return [
     { $match: { slug, ...buildPublicProductFilter() } },
     ...buildLookupStages(),
-    { $project: PUBLIC_PRODUCT_PROJECTION },
+    { $project: { ...PUBLIC_PRODUCT_PROJECTION, tags: { $ifNull: ['$tags', []] } } },
     { $limit: 1 },
   ];
 }
@@ -181,6 +181,22 @@ export async function findPublicProductBySlug(
     .aggregate<PublicProductRow>(buildCatalogDetailPipeline(slug))
     .toArray();
   return rows[0] ?? null;
+}
+
+/** Returns visible products in the same category or sharing source tags. */
+export async function findRelatedPublicProducts(
+  db: Db,
+  source: PublicProductRow & { tags?: string[] },
+  limit: number,
+): Promise<PublicProductRow[]> {
+  const related: Record<string, unknown>[] = [{ categoryId: source.category._id }];
+  if (source.tags?.length) related.push({ tags: { $in: source.tags } });
+  return db.collection(PRODUCT_COLLECTION).aggregate<PublicProductRow>([
+    { $match: { ...buildPublicProductFilter(), _id: { $ne: source._id }, $or: related } },
+    ...buildLookupStages(),
+    { $project: PUBLIC_PRODUCT_PROJECTION },
+    { $limit: limit },
+  ]).toArray();
 }
 
 export async function findPublicProductsByIds(
