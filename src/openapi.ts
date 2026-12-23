@@ -5,6 +5,12 @@ import {
 } from './modules/categories/categories.dto.js';
 import { adminProductSchema } from './modules/admin-products/admin-products.dto.js';
 import {
+  catalogSearchMetaSchema,
+} from './modules/ai/ai.dto.js';
+import {
+  catalogSearchBodySchema,
+} from './modules/ai/ai.validator.js';
+import {
   adminProductIdParamsSchema,
   adminProductListQuerySchema,
   productModerationBodySchema,
@@ -219,6 +225,10 @@ export function buildOpenApiDocument(): JsonObject {
         name: 'Seller Categories',
         description: 'Seller-submitted custom product categories.',
       },
+      {
+        name: 'AI',
+        description: 'Public AI-assisted catalog search with deterministic keyword fallback.',
+      },
     ],
     paths: {
       '/api/v1/categories': {
@@ -247,7 +257,7 @@ export function buildOpenApiDocument(): JsonObject {
           tags: ['Catalog'],
           summary: 'List public products',
           description:
-            'Applies the shared public visibility predicate, keyword search, combinable filters (AND), deterministic sorting and pagination. Unknown or inactive category slugs return an empty 200 page.',
+            'Matches q as a case-insensitive literal substring of product titles. Applies the shared public visibility predicate, combinable filters (AND), deterministic sorting and pagination. Unknown or inactive category slugs return an empty 200 page.',
           parameters: parametersFromObjectSchema(catalogListQuerySchema, 'query'),
           responses: {
             '200': response(
@@ -271,6 +281,35 @@ export function buildOpenApiDocument(): JsonObject {
             '200': response('Public product detail.', singleEnvelope('PublicProductDetail')),
             '400': errorResponse('Invalid product slug.'),
             '404': errorResponse('Product not found or not public.'),
+          },
+        },
+      },
+      '/api/v1/ai/catalog-search': {
+        post: {
+          operationId: 'searchCatalogWithAi',
+          tags: ['AI'],
+          summary: 'AI-assisted public catalog search',
+          description:
+            'Accepts a natural-language shopping query and uses the server-side AI provider to derive a strictly validated search plan (keywords, optional allowed category and price bounds). The plan executes through the shared public catalog visibility predicate. Public, no authentication required. When AI is unconfigured, unavailable, over the daily cap or returns an invalid plan, the endpoint returns the same public catalog keyword search with aiApplied:false and fallback:"keyword".',
+          ...securityMetadata([{}, { bearerAuth: [] }]),
+          requestBody: requestBody(catalogSearchBodySchema),
+          responses: {
+            '200': response(
+              'Public product cards with AI search metadata.',
+              {
+                type: 'object',
+                required: ['data', 'meta'],
+                properties: {
+                  data: {
+                    type: 'array',
+                    items: schemaRef('PublicProductCard'),
+                  },
+                  meta: schemaRef('CatalogSearchMeta'),
+                },
+              },
+            ),
+            '400': errorResponse('Invalid search query.'),
+            '429': errorResponse('AI request rate limit exceeded.'),
           },
         },
       },
@@ -833,6 +872,7 @@ export function buildOpenApiDocument(): JsonObject {
         OrderStatus: jsonSchema(orderStatusSchema, 'output'),
         SellerProduct: jsonSchema(sellerProductSchema, 'output'),
         AdminProduct: jsonSchema(adminProductSchema, 'output'),
+        CatalogSearchMeta: jsonSchema(catalogSearchMetaSchema, 'output'),
         PaginationMeta: jsonSchema(paginationMetaSchema, 'output'),
         ErrorEnvelope: jsonSchema(errorEnvelopeSchema, 'output'),
       },

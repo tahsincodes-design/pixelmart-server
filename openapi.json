@@ -45,6 +45,10 @@
     {
       "name": "Seller Categories",
       "description": "Seller-submitted custom product categories."
+    },
+    {
+      "name": "AI",
+      "description": "Public AI-assisted catalog search with deterministic keyword fallback."
     }
   ],
   "paths": {
@@ -122,7 +126,7 @@
           "Catalog"
         ],
         "summary": "List public products",
-        "description": "Applies the shared public visibility predicate, keyword search, combinable filters (AND), deterministic sorting and pagination. Unknown or inactive category slugs return an empty 200 page.",
+        "description": "Matches q as a case-insensitive literal substring of product titles. Applies the shared public visibility predicate, combinable filters (AND), deterministic sorting and pagination. Unknown or inactive category slugs return an empty 200 page.",
         "parameters": [
           {
             "name": "q",
@@ -289,6 +293,90 @@
           },
           "404": {
             "description": "Product not found or not public.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/ai/catalog-search": {
+      "post": {
+        "operationId": "searchCatalogWithAi",
+        "tags": [
+          "AI"
+        ],
+        "summary": "AI-assisted public catalog search",
+        "description": "Accepts a natural-language shopping query and uses the server-side AI provider to derive a strictly validated search plan (keywords, optional allowed category and price bounds). The plan executes through the shared public catalog visibility predicate. Public, no authentication required. When AI is unconfigured, unavailable, over the daily cap or returns an invalid plan, the endpoint returns the same public catalog keyword search with aiApplied:false and fallback:\"keyword\".",
+        "security": [
+          {},
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "q": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 500
+                  }
+                },
+                "required": [
+                  "q"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Public product cards with AI search metadata.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/PublicProductCard"
+                      }
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/CatalogSearchMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid search query.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "AI request rate limit exceeded.",
             "content": {
               "application/json": {
                 "schema": {
@@ -4480,6 +4568,89 @@
           "updatedAt",
           "seller",
           "category"
+        ],
+        "additionalProperties": false
+      },
+      "CatalogSearchMeta": {
+        "type": "object",
+        "properties": {
+          "page": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          },
+          "total": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "totalPages": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "aiApplied": {
+            "type": "boolean"
+          },
+          "fallback": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "keyword"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "plan": {
+            "type": "object",
+            "properties": {
+              "keywords": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 100
+              },
+              "categorySlug": {
+                "type": "string",
+                "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+              },
+              "minPriceMinor": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 2147483647
+              },
+              "maxPriceMinor": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 2147483647
+              }
+            },
+            "required": [
+              "keywords"
+            ],
+            "additionalProperties": false
+          },
+          "notice": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300
+          }
+        },
+        "required": [
+          "page",
+          "limit",
+          "total",
+          "totalPages",
+          "aiApplied",
+          "fallback"
         ],
         "additionalProperties": false
       },

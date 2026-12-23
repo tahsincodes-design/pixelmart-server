@@ -17,6 +17,7 @@ import {
 import {
   buildCatalogDetailPipeline,
   buildCatalogPipeline,
+  escapeCatalogSearch,
   type CatalogPipelineInput,
 } from './catalog.repository.js';
 import { createCatalogRouter } from './catalog.routes.js';
@@ -131,6 +132,16 @@ test('CAT-U01: catalog query parser rejects invalid values, unknown params and r
   }
 });
 
+test('CAT-U01: substring search escapes regex operators and stays title-only', () => {
+  assert.equal(escapeCatalogSearch('a.*(b)'), 'a\\.\\*\\(b\\)');
+  const pipeline = buildCatalogPipeline(
+    catalogPipelineInput({ keyword: 'ui.*', keywordMode: 'substring' }),
+  );
+  const match = (pipeline[0] as { $match: Record<string, unknown> }).$match;
+  assert.deepEqual(match.title, { $regex: 'ui\\.\\*', $options: 'i' });
+  assert.equal('$text' in match, false);
+});
+
 test('CAT-U02: price boundaries are inclusive and equal bounds are valid', () => {
   const result = catalogListQuerySchema.safeParse({
     minPriceMinor: '1000',
@@ -226,6 +237,7 @@ test('CAT-U01: catalog pipeline uses the shared predicate, AND filters and deter
   const combinedPipeline = buildCatalogPipeline(
     catalogPipelineInput({
       keyword: 'ui kit',
+      keywordMode: 'substring',
       categoryId,
       minPriceMinor: 1000,
       maxPriceMinor: 5000,
@@ -240,7 +252,7 @@ test('CAT-U01: catalog pipeline uses the shared predicate, AND filters and deter
       published: true,
       deletedAt: null,
       categoryId,
-      $text: { $search: 'ui kit' },
+      title: { $regex: 'ui kit', $options: 'i' },
       priceMinor: { $gte: 1000, $lte: 5000 },
     },
   });
@@ -438,7 +450,7 @@ test('CAT-U01/I03: catalog service maps public rows and pagination metadata', as
     published: true,
     deletedAt: null,
     categoryId,
-    $text: { $search: 'ui' },
+    title: { $regex: 'ui', $options: 'i' },
     priceMinor: { $gte: 100, $lte: 5000 },
   });
   const facet = capturedPipeline.at(-1) as {

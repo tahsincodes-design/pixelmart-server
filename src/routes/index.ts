@@ -17,6 +17,9 @@ import { createCheckoutRouter } from '../modules/checkout/checkout.routes.js';
 import { createCheckoutService } from '../modules/checkout/checkout.service.js';
 import { createOrdersRouter } from '../modules/orders/orders.routes.js';
 import { createDownloadsRouter } from '../modules/downloads/downloads.routes.js';
+import { createAiPublicRouter } from '../modules/ai/ai.routes.js';
+import { createCatalogSearchService } from '../modules/ai/capabilities/catalog-search.service.js';
+import { createAiProvider, type AiProvider } from '../modules/ai/provider.js';
 import { createAdminProductsRouter } from '../modules/admin-products/admin-products.routes.js';
 import { createAdminProductsService } from '../modules/admin-products/admin-products.service.js';
 import { createSellerProductsRouter } from '../modules/seller-products/seller-products.routes.js';
@@ -44,6 +47,24 @@ export function createApiV1Router(dependencies: ApiV1RouterDependencies = {}): R
   const getSellerProductsService = () =>
     createSellerProductsService(resolveDatabase());
 
+  // Provider selection is env-only and lazy so AI being unconfigured or
+  // misconfigured never affects startup or non-AI routes.
+  let aiProviderResolved = false;
+  let aiProvider: AiProvider | null = null;
+  const getAiProvider = (): AiProvider | null => {
+    if (!aiProviderResolved) {
+      aiProviderResolved = true;
+      try {
+        aiProvider = createAiProvider(env);
+      } catch {
+        aiProvider = null;
+      }
+    }
+    return aiProvider;
+  };
+  const getCatalogSearchService = () =>
+    createCatalogSearchService(resolveDatabase(), { provider: getAiProvider() });
+
   const router = Router();
 
   // Read-only generated contract in non-production (docs/architecture.md §9.5).
@@ -59,6 +80,15 @@ export function createApiV1Router(dependencies: ApiV1RouterDependencies = {}): R
   router.use(
     '/products',
     createCatalogRouter(getCatalogService, dependencies.optionalViewer),
+  );
+  // CAP-1 public AI catalog search: public, rate-limited, keyword-fallback safe.
+  router.use(
+    '/ai',
+    createAiPublicRouter(getCatalogSearchService, {
+      ...(dependencies.optionalViewer !== undefined
+        ? { optionalViewer: dependencies.optionalViewer }
+        : {}),
+    }),
   );
   router.use('/cart', createCartRouter(getCartService));
   router.use('/checkout', createCheckoutRouter(getCheckoutService));

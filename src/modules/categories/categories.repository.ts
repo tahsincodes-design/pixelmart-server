@@ -1,4 +1,5 @@
 import { ObjectId, type Collection, type Db, type Filter } from 'mongodb';
+import { buildPublicCategoryFilter } from '../catalog/public-visibility.js';
 import type { CategoryDocument } from './categories.dto.js';
 
 export type NewCategoryDocument = Omit<CategoryDocument, '_id'>;
@@ -67,6 +68,18 @@ export async function listPublicCategories(
     collection.countDocuments(filter),
   ]);
   return { docs, total };
+}
+
+/** Public active category options used to validate AI search plans. */
+export async function listActivePublicCategoryOptions(
+  db: Db,
+): Promise<Array<Pick<CategoryDocument, '_id' | 'name' | 'slug'>>> {
+  return categories(db)
+    .find(buildPublicCategoryFilter(), {
+      projection: { _id: 1, name: 1, slug: 1 },
+    })
+    .sort({ name: 1, _id: 1 })
+    .toArray();
 }
 
 export async function listAdminCategories(

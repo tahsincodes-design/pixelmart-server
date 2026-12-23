@@ -18,7 +18,8 @@ export type ErrorCode =
   | 'FILE_TOO_LARGE'
   | 'RATE_LIMITED'
   | 'INTERNAL_ERROR'
-  | 'SERVICE_UNAVAILABLE';
+  | 'SERVICE_UNAVAILABLE'
+  | 'AI_UNAVAILABLE';
 
 export interface ErrorDetail {
   field: string;

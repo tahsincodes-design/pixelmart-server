@@ -52,6 +52,7 @@ export function createCatalogService(db: Db): CatalogService {
 
       const { rows, total } = await aggregatePublicProducts(db, {
         ...(query.q !== undefined ? { keyword: query.q } : {}),
+        ...(query.q !== undefined ? { keywordMode: 'substring' as const } : {}),
         ...(categoryId !== undefined ? { categoryId } : {}),
         ...(query.minPriceMinor !== undefined
           ? { minPriceMinor: query.minPriceMinor }

@@ -10,6 +10,7 @@ export type CatalogSort = 'newest' | 'price_asc' | 'price_desc';
 
 export interface CatalogPipelineInput {
   keyword?: string;
+  keywordMode?: 'text' | 'substring';
   categoryId?: ObjectId;
   minPriceMinor?: number;
   maxPriceMinor?: number;
@@ -22,6 +23,11 @@ const PRODUCT_COLLECTION = 'products';
 const CATEGORY_COLLECTION = 'categories';
 const USER_COLLECTION = 'users';
 const ENTITLEMENT_COLLECTION = 'entitlements';
+
+/** Treat catalog input as literal text, never as user supplied regex syntax. */
+export function escapeCatalogSearch(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
 
 const PUBLIC_PRODUCT_PROJECTION = {
   _id: 1,
@@ -99,7 +105,13 @@ function buildLookupStages(): Document[] {
 export function buildCatalogPipeline(input: CatalogPipelineInput): Document[] {
   const match: Record<string, unknown> = { ...buildPublicProductFilter() };
   if (input.categoryId !== undefined) match.categoryId = input.categoryId;
-  if (input.keyword !== undefined) match.$text = { $search: input.keyword };
+  if (input.keyword !== undefined) {
+    if (input.keywordMode === 'substring') {
+      match.title = { $regex: escapeCatalogSearch(input.keyword), $options: 'i' };
+    } else {
+      match.$text = { $search: input.keyword };
+    }
+  }
 
   const priceFilter: Record<string, number> = {};
   if (input.minPriceMinor !== undefined) priceFilter.$gte = input.minPriceMinor;

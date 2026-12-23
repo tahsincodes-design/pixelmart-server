@@ -248,7 +248,45 @@ const deliverableMimeTypesSchema = z
     }
   });
 
-const envSchema = z
+const optionalAiSecret = (max: number) =>
+  z.preprocess(
+    emptyToUndefined,
+    z.string().trim().min(1).max(max).optional(),
+  );
+
+const aiProviderSchema = z.preprocess(
+  (value) => {
+    const normalized = emptyToUndefined(value);
+    return typeof normalized === 'string' ? normalized.trim() : normalized;
+  },
+  z.enum(['openai-compatible', 'mock']).optional(),
+);
+
+const aiBaseUrlSchema = z.preprocess(
+  emptyToUndefined,
+  z
+    .string()
+    .trim()
+    .superRefine((value, ctx) => {
+      if (parseHttpUrl(value) === null) {
+        ctx.addIssue({
+          code: 'custom',
+          message:
+            'AI_BASE_URL must be an absolute http(s) URL without credentials, query or hash.',
+        });
+      }
+    })
+    .optional(),
+);
+
+const aiFeatureFlagSchema = z.preprocess((value) => {
+  if (value === undefined || value === '') return false;
+  if (value === true || value === 'true') return true;
+  if (value === false || value === 'false') return false;
+  return value;
+}, z.boolean());
+
+export const envSchema = z
   .object({
     NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
     PORT: z.coerce.number().int().min(1).max(65_535).default(4000),
@@ -349,6 +387,44 @@ const envSchema = z
       .max(3_600)
       .default(60),
     AUTH_TOKEN_RATE_LIMIT_MAX: z.coerce.number().int().min(1).max(10_000).default(30),
+
+    AI_PROVIDER: aiProviderSchema,
+    AI_BASE_URL: aiBaseUrlSchema,
+    AI_API_KEY: optionalAiSecret(1024),
+    AI_MODEL: optionalAiSecret(100),
+    AI_TIMEOUT_MS: z.coerce.number().int().min(1_000).max(30_000).default(12_000),
+    AI_MAX_INPUT_CHARS: z.coerce.number().int().min(50).max(2_000).default(500),
+    AI_MAX_OUTPUT_TOKENS: z.coerce.number().int().min(64).max(4_096).default(600),
+    AI_MAX_OUTPUT_CHARS: z.coerce.number().int().min(200).max(20_000).default(8_000),
+    AI_RATE_LIMIT_WINDOW_SECONDS: z.coerce.number().int().min(1).max(3_600).default(60),
+    AI_RATE_LIMIT_MAX: z.coerce.number().int().min(1).max(1_000).default(10),
+    AI_DAILY_CAP_CATALOG_SEARCH: z.coerce
+      .number()
+      .int()
+      .min(1)
+      .max(100_000)
+      .default(100),
+    AI_DAILY_CAP_LISTING_ASSISTANT: z.coerce
+      .number()
+      .int()
+      .min(1)
+      .max(100_000)
+      .default(50),
+    AI_DAILY_CAP_RECOMMENDATIONS: z.coerce
+      .number()
+      .int()
+      .min(1)
+      .max(100_000)
+      .default(200),
+    AI_DAILY_CAP_MODERATION_ASSIST: z.coerce
+      .number()
+      .int()
+      .min(1)
+      .max(100_000)
+      .default(100),
+    AI_IP_HASH_SECRET: optionalAiSecret(512),
+    FEATURE_AI_RECOMMENDATIONS: aiFeatureFlagSchema,
+    FEATURE_AI_MODERATION_ASSIST: aiFeatureFlagSchema,
   })
   .superRefine((data, ctx) => {
     const stripeSettings = [
@@ -475,7 +551,59 @@ const envSchema = z
         message: 'S3_ENDPOINT must use https in production.',
       });
     }
+
+    if (data.AI_PROVIDER === 'mock' && data.NODE_ENV === 'production') {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['AI_PROVIDER'],
+        message: 'AI_PROVIDER=mock is not allowed in production.',
+      });
+    }
+    if (data.AI_PROVIDER === 'openai-compatible') {
+      const requiredFields = [
+        ['AI_BASE_URL', data.AI_BASE_URL],
+        ['AI_API_KEY', data.AI_API_KEY],
+        ['AI_MODEL', data.AI_MODEL],
+      ] as const;
+      for (const [field, value] of requiredFields) {
+        if (value === undefined) {
+          ctx.addIssue({
+            code: 'custom',
+            path: [field],
+            message: `${field} is required when AI_PROVIDER=openai-compatible.`,
+          });
+        }
+      }
+    }
+    if (
+      data.NODE_ENV === 'production' &&
+      data.AI_PROVIDER !== undefined &&
+      data.AI_IP_HASH_SECRET === undefined
+    ) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['AI_IP_HASH_SECRET'],
+        message: 'AI_IP_HASH_SECRET is required in production when AI_PROVIDER is configured.',
+      });
+    }
+    if (
+      data.NODE_ENV === 'production' &&
+      data.AI_BASE_URL !== undefined &&
+      new URL(data.AI_BASE_URL).protocol !== 'https:'
+    ) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['AI_BASE_URL'],
+        message: 'AI_BASE_URL must use https in production.',
+      });
+    }
   });
+
+export type EnvConfig = z.infer<typeof envSchema>;
+
+export function parseEnvConfig(source: Record<string, unknown>) {
+  return envSchema.safeParse(source);
+}
 
 const parsed = envSchema.safeParse(process.env);
 
@@ -537,6 +665,24 @@ export const env = Object.freeze({
   authCredentialRateLimitMax: parsed.data.AUTH_CREDENTIAL_RATE_LIMIT_MAX,
   authTokenRateLimitWindowSeconds: parsed.data.AUTH_TOKEN_RATE_LIMIT_WINDOW_SECONDS,
   authTokenRateLimitMax: parsed.data.AUTH_TOKEN_RATE_LIMIT_MAX,
+
+  aiProvider: parsed.data.AI_PROVIDER,
+  aiBaseUrl: parsed.data.AI_BASE_URL,
+  aiApiKey: parsed.data.AI_API_KEY,
+  aiModel: parsed.data.AI_MODEL,
+  aiTimeoutMs: parsed.data.AI_TIMEOUT_MS,
+  aiMaxInputChars: parsed.data.AI_MAX_INPUT_CHARS,
+  aiMaxOutputTokens: parsed.data.AI_MAX_OUTPUT_TOKENS,
+  aiMaxOutputChars: parsed.data.AI_MAX_OUTPUT_CHARS,
+  aiRateLimitWindowSeconds: parsed.data.AI_RATE_LIMIT_WINDOW_SECONDS,
+  aiRateLimitMax: parsed.data.AI_RATE_LIMIT_MAX,
+  aiDailyCapCatalogSearch: parsed.data.AI_DAILY_CAP_CATALOG_SEARCH,
+  aiDailyCapListingAssistant: parsed.data.AI_DAILY_CAP_LISTING_ASSISTANT,
+  aiDailyCapRecommendations: parsed.data.AI_DAILY_CAP_RECOMMENDATIONS,
+  aiDailyCapModerationAssist: parsed.data.AI_DAILY_CAP_MODERATION_ASSIST,
+  aiIpHashSecret: parsed.data.AI_IP_HASH_SECRET,
+  featureAiRecommendations: parsed.data.FEATURE_AI_RECOMMENDATIONS,
+  featureAiModerationAssist: parsed.data.FEATURE_AI_MODERATION_ASSIST,
 });
 
 export type Env = typeof env;
