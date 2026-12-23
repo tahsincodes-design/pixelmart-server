@@ -98,13 +98,18 @@ export async function getSellerAnalytics(db: Db, sellerId: ObjectId, query: Rang
 
 export async function getAdminAnalytics(db: Db, query: RangeQuery, now = new Date()) {
   const { from, to } = dateBounds(query, now);
-  const [roles, products, statuses, revenue, orderTrend, revenueTrend] = await Promise.all([
+  const [roles, products, statuses, revenue, orderTrend, revenueTrend, userGrowth, applicationTrend, productTrend, subscriptionPlans, subscriptionState] = await Promise.all([
     db.collection('users').aggregate<{ _id: string; count: number }>([{ $match: { blocked: { $ne: true }, deletedAt: null, role: { $in: ['buyer', 'seller', 'admin'] } } }, { $group: { _id: '$role', count: { $sum: 1 } } }]).toArray(),
     db.collection('products').countDocuments({ deletedAt: null }),
     db.collection('orders').aggregate<{ _id: string; count: number }>([{ $match: { createdAt: { $gte: from, $lt: to } } }, { $group: { _id: '$status', count: { $sum: 1 } } }]).toArray(),
     db.collection('orders').aggregate<{ _id: string; amountMinor: number }>([{ $match: { paidAt: { $gte: from, $lt: to } } }, ...await paidOrderLookup(), { $group: { _id: '$verifiedPayment.currency', amountMinor: { $sum: '$verifiedPayment.amountMinor' } } }]).toArray(),
     db.collection('orders').aggregate<{ _id: Date; orderCount: number }>([{ $match: { createdAt: { $gte: from, $lt: to } } }, { $group: { _id: periodExpression(query.interval, '$createdAt'), orderCount: { $sum: 1 } } }, { $sort: { _id: 1 } }]).toArray(),
     db.collection('orders').aggregate<{ _id: { period: Date; currency: string }; amountMinor: number }>([{ $match: { paidAt: { $gte: from, $lt: to } } }, ...await paidOrderLookup(), { $group: { _id: { period: periodExpression(query.interval), currency: '$verifiedPayment.currency' }, amountMinor: { $sum: '$verifiedPayment.amountMinor' } } }, { $sort: { '_id.period': 1 } }]).toArray(),
+    db.collection('users').aggregate<{ _id: Date; count: number }>([{ $match: { blocked: { $ne: true }, deletedAt: null, role: { $in: ['buyer', 'seller', 'admin'] }, createdAt: { $gte: from, $lt: to } } }, { $group: { _id: periodExpression(query.interval, '$createdAt'), count: { $sum: 1 } } }, { $sort: { _id: 1 } }]).toArray(),
+    db.collection('users').aggregate<{ _id: Date; count: number }>([{ $match: { 'sellerApplication.submittedAt': { $gte: from, $lt: to } } }, { $group: { _id: periodExpression(query.interval, '$sellerApplication.submittedAt'), count: { $sum: 1 } } }, { $sort: { _id: 1 } }]).toArray(),
+    db.collection('products').aggregate<{ _id: Date; count: number }>([{ $match: { deletedAt: null, createdAt: { $gte: from, $lt: to } } }, { $group: { _id: periodExpression(query.interval, '$createdAt'), count: { $sum: 1 } } }, { $sort: { _id: 1 } }]).toArray(),
+    db.collection('seller_subscriptions').aggregate<{ _id: string; count: number }>([{ $group: { _id: '$plan', count: { $sum: 1 } } }]).toArray(),
+    db.collection('seller_subscriptions').aggregate<{ _id: string; count: number }>([{ $group: { _id: { $cond: [{ $and: [{ $eq: ['$status', 'active'] }, { $gt: ['$currentPeriodEnd', now] }] }, 'active', 'expired'] }, count: { $sum: 1 } } }]).toArray(),
   ]);
   const roleLabels: Record<string, string> = { buyer: 'Buyers', seller: 'Sellers', admin: 'Admins' };
   const distribution = roles.filter((row) => roleLabels[row._id] !== undefined).map((row) => ({ label: roleLabels[row._id]!, count: row.count }));
@@ -119,7 +124,8 @@ export async function getAdminAnalytics(db: Db, query: RangeQuery, now = new Dat
     point.revenue.push({ currency: row._id.currency, amountMinor: row.amountMinor });
     byPeriod.set(period, point);
   }
-  return { role: 'admin' as const, range: { from: from.toISOString(), to: to.toISOString(), interval: query.interval }, summary: { users: distribution.reduce((sum, row) => sum + row.count, 0), buyers: roles.find((row) => row._id === 'buyer')?.count ?? 0, sellers: roles.find((row) => row._id === 'seller')?.count ?? 0, products, orders: statuses.reduce((sum, row) => sum + row.count, 0), verifiedRevenue: await groupedRevenue(revenue) }, distribution: statuses.filter((row) => ['pending', 'paid', 'failed', 'expired'].includes(row._id)).map((row) => ({ label: row._id, count: row.count })), trend: [...byPeriod.values()] };
+  const series = (rows: Array<{ _id: Date; count: number }>) => rows.map((row) => ({ period: row._id.toISOString(), count: row.count }));
+  return { role: 'admin' as const, range: { from: from.toISOString(), to: to.toISOString(), interval: query.interval }, summary: { users: distribution.reduce((sum, row) => sum + row.count, 0), buyers: roles.find((row) => row._id === 'buyer')?.count ?? 0, sellers: roles.find((row) => row._id === 'seller')?.count ?? 0, products, orders: statuses.reduce((sum, row) => sum + row.count, 0), verifiedRevenue: await groupedRevenue(revenue), newSellerApplications: applicationTrend.reduce((sum, row) => sum + row.count, 0), activeSubscriptions: subscriptionState.find((row) => row._id === 'active')?.count ?? 0, expiredSubscriptions: subscriptionState.find((row) => row._id === 'expired')?.count ?? 0 }, distribution: statuses.filter((row) => ['pending', 'paid', 'failed', 'expired'].includes(row._id)).map((row) => ({ label: row._id, count: row.count })), trend: [...byPeriod.values()], adminAnalytics: { userGrowth: series(userGrowth), sellerApplications: series(applicationTrend), productCreation: series(productTrend), subscriptionsByPlan: subscriptionPlans.map((row) => ({ label: row._id, count: row.count })), subscriptionState: subscriptionState.map((row) => ({ label: row._id, count: row.count })) } };
 }
 
 export interface AnalyticsDependencies { getDatabase?: () => Db; authenticate?: RequestHandler; authorizeBuyer?: RequestHandler; authorizeSeller?: RequestHandler; authorizeAdmin?: RequestHandler; now?: () => Date }
