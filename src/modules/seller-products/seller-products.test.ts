@@ -248,3 +248,39 @@ test('seller products route requires authentication and seller role', async () =
     await once(server, 'close');
   }
 });
+
+function quotaDatabase(plan: 'free' | 'pro' | 'premium' | null = null) {
+  let count = 0;
+  const records = new Map<string, SellerProductDocument>();
+  const categories = { findOne: async () => ({ _id: categoryId }) };
+  const subscriptions = { findOne: async () => plan === null ? null : { plan, status: 'active', currentPeriodEnd: new Date(Date.now() + 86_400_000) } };
+  const usage = {
+    findOneAndUpdate: async (filter: { count: { $lt: number } }, update: { $inc: { count: number } }, _options: { upsert: boolean }) => {
+      if (count >= filter.count.$lt) return null;
+      count += update.$inc.count;
+      return { count };
+    },
+    updateOne: async (_filter: unknown, update: { $inc: { count: number } }) => { count += update.$inc.count; return { modifiedCount: 1 }; },
+  };
+  const products = {
+    findOne: async (filter: { slug?: string; _id?: ObjectId }) => filter.slug ? [...records.values()].find((item) => item.slug === filter.slug) ?? null : filter._id ? records.get(filter._id.toHexString()) ?? null : null,
+    insertOne: async (doc: SellerProductDocument) => { const id = new ObjectId(); records.set(id.toHexString(), { ...doc, _id: id }); return { insertedId: id }; },
+  };
+  const db = { collection: (name: string) => name === 'categories' ? categories : name === 'seller_subscriptions' ? subscriptions : name === 'seller_listing_usage' ? usage : products } as unknown as Db;
+  return { db, get count() { return count; } };
+}
+
+test('free sellers are atomically limited to 15 new products per UTC calendar month', async () => {
+  const fake = quotaDatabase(); const service = createSellerProductsService(fake.db);
+  const input = (index: number) => ({ title: `Product ${index}`, slug: `product-${index}`, description: 'A reusable digital product listing description.', priceMinor: 100, categoryId: categoryId.toHexString() });
+  const results = await Promise.all(Array.from({ length: 30 }, (_, index) => service.create(principal(), input(index)).then(() => null).catch((error: unknown) => error)));
+  assert.equal(fake.count, 15);
+  assert.equal(results.filter((result) => result === null).length, 15);
+  assert.equal(results.filter((result) => result instanceof AppError && result.code === 'LISTING_QUOTA_EXCEEDED').length, 15);
+});
+
+test('paid seller quota is applied from active subscription entitlement', async () => {
+  const fake = quotaDatabase('pro'); const service = createSellerProductsService(fake.db);
+  for (let index = 0; index < 16; index += 1) await service.create(principal(), { title: `Product ${index}`, slug: `paid-product-${index}`, description: 'A reusable digital product listing description.', priceMinor: 100, categoryId: categoryId.toHexString() });
+  assert.equal(fake.count, 16);
+});

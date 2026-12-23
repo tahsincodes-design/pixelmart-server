@@ -14,6 +14,9 @@ export const BUSINESS_COLLECTIONS = [
   'orders',
   'payments',
   'reviews',
+  'seller_subscriptions',
+  'seller_listing_usage',
+  'seller_billing',
 ] as const;
 
 export type BusinessCollectionName = (typeof BUSINESS_COLLECTIONS)[number];
@@ -72,6 +75,7 @@ export const BUSINESS_INDEXES: Readonly<
         'sellerApplications.submittedAt': 1,
       },
     },
+    { name: 'users_seller_application_queue', key: { 'sellerApplication.status': 1, 'sellerApplication.submittedAt': 1 } },
   ],
   categories: [
     {
@@ -246,6 +250,18 @@ export const BUSINESS_INDEXES: Readonly<
       name: 'reviews_moderation_queue',
       key: { status: 1, deletedAt: 1, createdAt: -1 },
     },
+  ],
+  seller_subscriptions: [
+    { name: 'seller_subscriptions_seller_unique', key: { sellerId: 1 }, unique: true },
+    { name: 'seller_subscriptions_stripe_unique', key: { stripeSubscriptionId: 1 }, unique: true, sparse: true },
+    { name: 'seller_subscriptions_seller_status', key: { sellerId: 1, status: 1, currentPeriodEnd: -1 } },
+  ],
+  seller_listing_usage: [
+    { name: 'seller_listing_usage_seller_month_unique', key: { sellerId: 1, month: 1 }, unique: true },
+  ],
+  seller_billing: [
+    { name: 'seller_billing_invoice_unique', key: { stripeInvoiceId: 1 }, unique: true },
+    { name: 'seller_billing_seller_created', key: { sellerId: 1, createdAt: -1 } },
   ],
 };
 

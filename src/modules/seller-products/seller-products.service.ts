@@ -219,10 +219,27 @@ export function createSellerProductsService(
       const sellerId = assertSellerPrincipal(principal);
       const categoryId = new ObjectId(input.categoryId);
       await requireActiveCategory(db, categoryId);
-      if ((await findProductBySlug(db, input.slug)) !== null) {
-        throw duplicateSlugError();
+      validateCurrency(input.currency, currency);
+      if ((await findProductBySlug(db, input.slug)) !== null) throw duplicateSlugError();
+      const month = new Date();
+      const monthKey = `${month.getUTCFullYear()}-${String(month.getUTCMonth() + 1).padStart(2, '0')}`;
+      const subscription = await db.collection('seller_subscriptions').findOne({ sellerId, status: 'active', currentPeriodEnd: { $gt: month } });
+      const listingLimit = subscription?.plan === 'premium' ? 500 : subscription?.plan === 'pro' ? 100 : 15;
+      const usage = db.collection<{ sellerId: ObjectId; month: string; count: number }>('seller_listing_usage');
+      let reserved;
+      try {
+        reserved = await usage.findOneAndUpdate(
+          { sellerId, month: monthKey, count: { $lt: listingLimit } },
+          { $inc: { count: 1 }, $setOnInsert: { sellerId, month: monthKey } },
+          { upsert: true, returnDocument: 'after' },
+        );
+        if (reserved === null) throw new AppError(403, 'LISTING_QUOTA_EXCEEDED', `Your ${subscription?.plan ?? 'free'} plan allows ${listingLimit} new listings this month.`, [{ field: 'quota', message: 'Upgrade your plan to create more products.' }]);
+      } catch (error) {
+        if (error instanceof AppError) throw error;
+        if (isDuplicateKeyError(error)) reserved = await usage.findOneAndUpdate({ sellerId, month: monthKey, count: { $lt: listingLimit } }, { $inc: { count: 1 } }, { returnDocument: 'after' });
+        else throw error;
       }
-
+      if (reserved === null) throw new AppError(403, 'LISTING_QUOTA_EXCEEDED', `Your ${subscription?.plan ?? 'free'} plan allows ${listingLimit} new listings this month.`, [{ field: 'quota', message: 'Upgrade your plan to create more products.' }]);
       const now = new Date();
       const product: Omit<SellerProductDocument, '_id'> = {
         sellerId,
@@ -257,6 +274,7 @@ export function createSellerProductsService(
       try {
         return toSellerProduct(await insertSellerProduct(db, product));
       } catch (error) {
+        await usage.updateOne({ sellerId, month: monthKey }, { $inc: { count: -1 } });
         if (isDuplicateKeyError(error)) throw duplicateSlugError();
         throw error;
       }

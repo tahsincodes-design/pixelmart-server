@@ -19,7 +19,12 @@ export type ErrorCode =
   | 'RATE_LIMITED'
   | 'INTERNAL_ERROR'
   | 'SERVICE_UNAVAILABLE'
-  | 'AI_UNAVAILABLE';
+  | 'AI_UNAVAILABLE'
+  | 'APPLICATION_PENDING'
+  | 'APPLICATION_STATE_CHANGED'
+  | 'LISTING_QUOTA_EXCEEDED'
+  | 'PLAN_NOT_CONFIGURED'
+  | 'SUBSCRIPTION_EXISTS';
 
 export interface ErrorDetail {
   field: string;

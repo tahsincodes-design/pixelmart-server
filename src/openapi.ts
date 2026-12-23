@@ -52,6 +52,7 @@ import {
   productSlugParamsSchema,
 } from './modules/catalog/catalog.validator.js';
 import { sellerProductSchema } from './modules/seller-products/seller-products.dto.js';
+import { analyticsRangeSchema } from './modules/analytics/analytics.routes.js';
 import {
   archiveSellerProductBodySchema,
   createSellerProductBodySchema,
@@ -208,6 +209,7 @@ export function buildOpenApiDocument(): JsonObject {
         name: 'Orders',
         description: 'Buyer-owned order snapshots, payment status and fulfillment state.',
       },
+      { name: 'Analytics', description: 'Role-scoped dashboard analytics from verified marketplace records.' },
       {
         name: 'Downloads',
         description: 'Authenticated, entitlement-checked private product downloads.',
@@ -234,6 +236,15 @@ export function buildOpenApiDocument(): JsonObject {
       },
     ],
     paths: {
+      '/api/v1/seller-applications/me': {
+        get: { operationId: 'getSellerApplication', tags: ['Seller Applications'], summary: 'Read the authenticated buyer application and decision', ...securityMetadata([{ bearerAuth: [] }]), responses: { '200': response('Application state.', singleEnvelope('SellerApplication')), '401': errorResponse('Authentication required.'), '403': errorResponse('Buyer role required.') } },
+        post: { operationId: 'submitSellerApplication', tags: ['Seller Applications'], summary: 'Submit or resubmit a seller application', ...securityMetadata([{ bearerAuth: [] }]), requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['businessName', 'experience', 'productTypes'], properties: { businessName: { type: 'string' }, experience: { type: 'string' }, productTypes: { type: 'array', items: { type: 'string' } } } } } } }, responses: { '201': response('Application submitted.', singleEnvelope('SellerApplication')), '409': errorResponse('A pending application exists or account role changed.') } },
+      },
+      '/api/v1/seller-applications/admin/applications': { get: { operationId: 'listSellerApplications', tags: ['Admin'], summary: 'List pending seller applications', ...securityMetadata([{ bearerAuth: [] }]), responses: { '200': response('Pending applications.', collectionEnvelope('SellerApplication')), '403': errorResponse('Admin role required.') } } },
+      '/api/v1/seller-applications/admin/applications/{userId}/decision': { post: { operationId: 'decideSellerApplication', tags: ['Admin'], summary: 'Approve or reject a pending seller application', ...securityMetadata([{ bearerAuth: [] }]), parameters: [{ name: 'userId', in: 'path', required: true, schema: { type: 'string' } }], requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['decision'], properties: { decision: { type: 'string', enum: ['approved', 'rejected'] }, reason: { type: 'string', maxLength: 500 } } } } } }, responses: { '200': response('Decision recorded.', singleEnvelope('SellerApplication')), '409': errorResponse('Application is no longer pending.') } } },
+      '/api/v1/seller/subscription/me': { get: { operationId: 'getSellerSubscription', tags: ['Seller Subscriptions'], summary: 'Read plan, usage and billing history', ...securityMetadata([{ bearerAuth: [] }]), responses: { '200': response('Seller subscription overview.', singleEnvelope('SellerSubscription')), '403': errorResponse('Seller role required.') } } },
+      '/api/v1/seller/subscription/checkout': { post: { operationId: 'createSellerSubscriptionCheckout', tags: ['Seller Subscriptions'], summary: 'Create recurring Stripe Checkout session', ...securityMetadata([{ bearerAuth: [] }]), requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['plan'], properties: { plan: { type: 'string', enum: ['pro', 'premium'] } } } } } }, responses: { '201': response('Checkout URL.', singleEnvelope('SellerCheckoutRedirect')), '503': errorResponse('Stripe plan Price ID is not configured.') } } },
+      '/api/v1/seller/subscription/cancel': { post: { operationId: 'cancelSellerSubscription', tags: ['Seller Subscriptions'], summary: 'Cancel renewal at the current period end', ...securityMetadata([{ bearerAuth: [] }]), responses: { '200': response('Cancellation scheduled.', singleEnvelope('SellerSubscription')) } } },
       '/api/v1/categories': {
         get: {
           operationId: 'listPublicCategories',
@@ -487,6 +498,30 @@ export function buildOpenApiDocument(): JsonObject {
             '403': errorResponse('Buyer or Seller role required, or account blocked.'),
             '404': errorResponse('Order not found for the authenticated buyer.'),
           },
+        },
+      },
+      '/api/v1/analytics/buyer': {
+        get: {
+          operationId: 'getBuyerAnalytics', tags: ['Analytics'], summary: 'Read authenticated buyer analytics',
+          description: 'Buyer-owned order status counts and spending from paid orders with a matching paid payment record. Revenue is bucketed by stored paidAt.',
+          ...securityMetadata([{ bearerAuth: [] }]), parameters: parametersFromObjectSchema(analyticsRangeSchema, 'query'),
+          responses: { '200': response('Buyer analytics.', { type: 'object', additionalProperties: true }), '400': errorResponse('Invalid analytics date range or interval.'), '401': errorResponse('Authentication required.'), '403': errorResponse('Buyer role required or account blocked.') },
+        },
+      },
+      '/api/v1/analytics/seller': {
+        get: {
+          operationId: 'getSellerAnalytics', tags: ['Analytics'], summary: 'Read authenticated seller analytics',
+          description: 'Seller product status counts and sales totals scoped to seller IDs in paid order snapshots and matching paid payment records.',
+          ...securityMetadata([{ bearerAuth: [] }]), parameters: parametersFromObjectSchema(analyticsRangeSchema, 'query'),
+          responses: { '200': response('Seller analytics.', { type: 'object', additionalProperties: true }), '400': errorResponse('Invalid analytics date range or interval.'), '401': errorResponse('Authentication required.'), '403': errorResponse('Seller role required or account blocked.') },
+        },
+      },
+      '/api/v1/analytics/admin': {
+        get: {
+          operationId: 'getAdminAnalytics', tags: ['Analytics'], summary: 'Read platform analytics',
+          description: 'Platform user roles, order statuses, product totals and verified revenue. Revenue requires a paid order and a matching paid payment record.',
+          ...securityMetadata([{ bearerAuth: [] }]), parameters: parametersFromObjectSchema(analyticsRangeSchema, 'query'),
+          responses: { '200': response('Admin analytics.', { type: 'object', additionalProperties: true }), '400': errorResponse('Invalid analytics date range or interval.'), '401': errorResponse('Authentication required.'), '403': errorResponse('Admin role required or account blocked.') },
         },
       },
       '/api/v1/downloads/{productId}': {
@@ -901,6 +936,9 @@ export function buildOpenApiDocument(): JsonObject {
         Order: jsonSchema(orderSchema, 'output'),
         OrderStatus: jsonSchema(orderStatusSchema, 'output'),
         SellerProduct: jsonSchema(sellerProductSchema, 'output'),
+        SellerApplication: { type: 'object', properties: { status: { type: 'string', enum: ['NOT_APPLIED', 'PENDING', 'APPROVED', 'REJECTED'] }, application: { type: ['object', 'null'] } } },
+        SellerSubscription: { type: 'object', properties: { plan: { type: 'string', enum: ['free', 'pro', 'premium'] }, status: { type: 'string' }, usage: { type: 'object' }, billingHistory: { type: 'array', items: { type: 'object' } } } },
+        SellerCheckoutRedirect: { type: 'object', properties: { checkoutUrl: { type: ['string', 'null'], format: 'uri' } } },
         AdminProduct: jsonSchema(adminProductSchema, 'output'),
         CatalogSearchMeta: jsonSchema(catalogSearchMetaSchema, 'output'),
         ListingAssistantDraft: jsonSchema(listingAssistantOutputSchema, 'output'),

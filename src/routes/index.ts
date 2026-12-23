@@ -29,6 +29,9 @@ import { createSellerProductsRouter } from '../modules/seller-products/seller-pr
 import { createSellerProductsService } from '../modules/seller-products/seller-products.service.js';
 import { buildOpenApiDocument } from '../openapi.js';
 import { setNoStore } from '../shared/http.js';
+import { createAnalyticsRouter } from '../modules/analytics/analytics.routes.js';
+import { createSellerApplicationsRouter } from '../modules/seller-applications/seller-applications.routes.js';
+import { createSubscriptionsRouter } from '../modules/subscriptions/subscriptions.routes.js';
 
 export interface ApiV1RouterDependencies {
   getDatabase?: () => Db;
@@ -98,6 +101,9 @@ export function createApiV1Router(dependencies: ApiV1RouterDependencies = {}): R
   router.use('/cart', createCartRouter(getCartService));
   router.use('/checkout', createCheckoutRouter(getCheckoutService));
   router.use('/orders', createOrdersRouter({ getDatabase: resolveDatabase }));
+  router.use('/analytics', createAnalyticsRouter({ getDatabase: resolveDatabase }));
+  router.use('/seller-applications', createSellerApplicationsRouter(resolveDatabase));
+  router.use('/seller/subscription', createSubscriptionsRouter(resolveDatabase));
   router.use('/downloads', createDownloadsRouter({ getDatabase: resolveDatabase }));
   router.use(
     '/seller/products',

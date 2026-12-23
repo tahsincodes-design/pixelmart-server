@@ -450,6 +450,35 @@ test('rejects missing and invalid Stripe signatures without database mutation', 
   assert.equal(database.state().order.status, 'pending');
 });
 
+test('signed subscription Checkout and lifecycle webhooks update seller status idempotently', async () => {
+  const receipts: Document[] = [];
+  const billing: Array<Record<string, unknown>> = [];
+  const sellerSubscription: Record<string, unknown> = { _id: new ObjectId(), sellerId: SELLER_ID, status: 'pending', stripeCheckoutSessionId: 'cs_test_pixelmart_session', plan: 'pro' };
+  const db = {
+    client: { startSession: () => ({ withTransaction: async (callback: () => Promise<unknown>) => callback(), endSession: async () => {} }) },
+    collection(name: string) {
+      if (name === 'webhook_events') return { findOne: async (filter: Record<string, unknown>) => receipts.find((receipt) => receipt.eventId === filter.eventId) ?? null, insertOne: async (receipt: Document) => { receipts.push(receipt); return { insertedId: new ObjectId() }; } };
+      if (name === 'seller_subscriptions') return { findOne: async (filter: Record<string, unknown>) => filter.stripeSubscriptionId === sellerSubscription.stripeSubscriptionId || filter.sellerId instanceof ObjectId && filter.sellerId.equals(sellerSubscription.sellerId as ObjectId) ? sellerSubscription : null, updateOne: async (_filter: Record<string, unknown>, update: { $set: Record<string, unknown> }) => { Object.assign(sellerSubscription, update.$set); return { modifiedCount: 1 }; } };
+      if (name === 'seller_billing') return { updateOne: async (filter: Record<string, unknown>, update: { $set: Record<string, unknown>; $setOnInsert: Record<string, unknown> }) => { let row = billing.find((record) => record.stripeInvoiceId === filter.stripeInvoiceId); if (!row) { row = {}; billing.push(row); Object.assign(row, update.$setOnInsert); } Object.assign(row, update.$set); return { modifiedCount: 1 }; } };
+      throw new Error(`Unexpected subscription webhook collection: ${name}`);
+    },
+  } as unknown as Db;
+  const handler = service(db);
+  const checkout = signedEvent(makeEvent('checkout.session.completed', { mode: 'subscription', subscription: 'sub_test_pixelmart', customer: 'cus_test_pixelmart', metadata: { kind: 'seller_subscription', sellerId: SELLER_ID.toHexString(), plan: 'pro' } }));
+  await handler.process(checkout.raw, checkout.signature);
+  await handler.process(checkout.raw, checkout.signature);
+  assert.equal(receipts.length, 1);
+  assert.equal(sellerSubscription.status, 'active');
+  const lifecycle = signedEvent(makeEvent('customer.subscription.updated', { object: 'subscription', id: 'sub_test_pixelmart', customer: 'cus_test_pixelmart', status: 'active', cancel_at_period_end: true, current_period_start: 1_798_000_000, current_period_end: 1_800_000_000, metadata: { sellerId: SELLER_ID.toHexString(), plan: 'pro' } }, 'evt_test_pixelmart_subscription_update'));
+  await handler.process(lifecycle.raw, lifecycle.signature);
+  assert.equal(sellerSubscription.cancelAtPeriodEnd, true);
+  assert.equal((sellerSubscription.currentPeriodEnd as Date).getTime(), 1_800_000_000_000);
+  const invoice = signedEvent(makeEvent('invoice.payment_failed', { object: 'invoice', id: 'in_test_pixelmart', subscription: 'sub_test_pixelmart', amount_due: 1200, currency: 'usd' }, 'evt_test_pixelmart_invoice_failed'));
+  await handler.process(invoice.raw, invoice.signature);
+  assert.equal(sellerSubscription.status, 'failed');
+  assert.equal(billing[0]?.status, 'failed');
+});
+
 test('verifies the exact raw body on the unauthenticated webhook route', async () => {
   const database = makeDatabase();
   const app = express();

@@ -1,4 +1,4 @@
-import type { Db } from 'mongodb';
+import { ObjectId, type Db } from 'mongodb';
 import { env } from '../../../config/env.js';
 import { listActivePublicCategoryOptions } from '../../categories/categories.repository.js';
 import { AiUnavailableError, toAiUnavailableError } from '../ai.errors.js';
@@ -13,8 +13,13 @@ export function createListingAssistantService(db: Db, provider: AiProvider | nul
   return {
     async generate(input: ListingAssistantBody & { subjectKey: string; requestId?: string }): Promise<ListingAssistantOutput> {
       if (provider === null || !provider.available) throw new AiUnavailableError('unavailable');
+      const principalId = input.subjectKey.startsWith('user:') ? input.subjectKey.slice(5) : '';
+      const sellerId = /^[0-9a-f]{24}$/i.test(principalId) ? new ObjectId(principalId) : null;
+      const subscription = sellerId === null ? null : await db.collection('seller_subscriptions').findOne({ sellerId, status: 'active', currentPeriodEnd: { $gt: new Date() } });
+      const planMultiplier = subscription?.plan === 'premium' ? 4 : subscription?.plan === 'pro' ? 2 : 1;
+      const entitlementCap = dailyCap * planMultiplier;
       const usage = await incrementAiUsage(db, { subjectKey: input.subjectKey, capability: 'listing_assistant' });
-      if (isAiDailyCapExceeded(usage, dailyCap)) throw new AiUnavailableError('rate_limited');
+      if (isAiDailyCapExceeded(usage, entitlementCap)) throw new AiUnavailableError('rate_limited');
       try {
         const categories = await listActivePublicCategoryOptions(db);
         const abort = new AbortController();
