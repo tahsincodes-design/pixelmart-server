@@ -9,6 +9,7 @@ import {
 export type CatalogSort = 'newest' | 'price_asc' | 'price_desc';
 
 export interface CatalogPipelineInput {
+  sellerId?: ObjectId;
   keyword?: string;
   keywordMode?: 'text' | 'substring';
   categoryId?: ObjectId;
@@ -104,6 +105,7 @@ function buildLookupStages(): Document[] {
 /** Builds the public catalog aggregation pipeline with the shared predicate. */
 export function buildCatalogPipeline(input: CatalogPipelineInput): Document[] {
   const match: Record<string, unknown> = { ...buildPublicProductFilter() };
+  if (input.sellerId !== undefined) match.sellerId = input.sellerId;
   if (input.categoryId !== undefined) match.categoryId = input.categoryId;
   const priceFilter: Record<string, number> = {};
   if (input.minPriceMinor !== undefined) priceFilter.$gte = input.minPriceMinor;
@@ -129,9 +131,9 @@ export function buildCatalogPipeline(input: CatalogPipelineInput): Document[] {
   ];
 }
 
-export function buildCatalogDetailPipeline(slug: string): Document[] {
+export function buildCatalogDetailPipeline(slug: string, sellerId?: ObjectId): Document[] {
   return [
-    { $match: { slug, ...buildPublicProductFilter() } },
+    { $match: { slug, ...buildPublicProductFilter(), ...(sellerId ? { sellerId } : {}) } },
     ...buildLookupStages(),
     { $project: { ...PUBLIC_PRODUCT_PROJECTION, tags: { $ifNull: ['$tags', []] } } },
     { $limit: 1 },
@@ -172,10 +174,11 @@ export async function aggregatePublicProducts(
 export async function findPublicProductBySlug(
   db: Db,
   slug: string,
+  sellerId?: ObjectId,
 ): Promise<PublicProductRow | null> {
   const rows = await db
     .collection(PRODUCT_COLLECTION)
-    .aggregate<PublicProductRow>(buildCatalogDetailPipeline(slug))
+    .aggregate<PublicProductRow>(buildCatalogDetailPipeline(slug, sellerId))
     .toArray();
   return rows[0] ?? null;
 }
@@ -185,11 +188,12 @@ export async function findRelatedPublicProducts(
   db: Db,
   source: PublicProductRow & { tags?: string[] },
   limit: number,
+  sellerId?: ObjectId,
 ): Promise<PublicProductRow[]> {
   const related: Record<string, unknown>[] = [{ categoryId: source.category._id }];
   if (source.tags?.length) related.push({ tags: { $in: source.tags } });
   return db.collection(PRODUCT_COLLECTION).aggregate<PublicProductRow>([
-    { $match: { ...buildPublicProductFilter(), _id: { $ne: source._id }, $or: related } },
+    { $match: { ...buildPublicProductFilter(), ...(sellerId ? { sellerId } : {}), _id: { $ne: source._id }, $or: related } },
     ...buildLookupStages(),
     { $project: PUBLIC_PRODUCT_PROJECTION },
     { $limit: limit },

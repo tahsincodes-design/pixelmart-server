@@ -216,6 +216,17 @@ const optionalStripeWebhookSecret = z.preprocess(
     .regex(/^whsec_[A-Za-z0-9_+/=-]+$/, 'STRIPE_WEBHOOK_SECRET must be a Stripe webhook signing secret.')
     .optional(),
 );
+const optionalStripePriceId = (field: string) =>
+  z.preprocess(
+    emptyToUndefined,
+    z
+      .string()
+      .trim()
+      .min(1)
+      .max(128)
+      .regex(/^price_[A-Za-z0-9]+$/, `${field} must be a Stripe Price ID.`)
+      .optional(),
+  );
 const optionalStripeReturnUrl = (field: string, pathname: string) =>
   z.preprocess(
     emptyToUndefined,
@@ -303,6 +314,8 @@ export const envSchema = z
       .default('USD'),
     STRIPE_SECRET_KEY: optionalStripeSecretKey,
     STRIPE_WEBHOOK_SECRET: optionalStripeWebhookSecret,
+    STRIPE_PRO_PRICE_ID: optionalStripePriceId('STRIPE_PRO_PRICE_ID'),
+    STRIPE_PREMIUM_PRICE_ID: optionalStripePriceId('STRIPE_PREMIUM_PRICE_ID'),
     STRIPE_SUCCESS_URL: optionalStripeReturnUrl(
       'STRIPE_SUCCESS_URL',
       '/checkout/success',
@@ -631,6 +644,8 @@ export const env = Object.freeze({
   marketplaceCurrency: parsed.data.MARKETPLACE_CURRENCY,
   stripeSecretKey: parsed.data.STRIPE_SECRET_KEY,
   stripeWebhookSecret: parsed.data.STRIPE_WEBHOOK_SECRET,
+  stripeProPriceId: parsed.data.STRIPE_PRO_PRICE_ID,
+  stripePremiumPriceId: parsed.data.STRIPE_PREMIUM_PRICE_ID,
   stripeSuccessUrl: parsed.data.STRIPE_SUCCESS_URL,
   stripeCancelUrl: parsed.data.STRIPE_CANCEL_URL,
   trustedOrigins: parsed.data.TRUSTED_ORIGINS,

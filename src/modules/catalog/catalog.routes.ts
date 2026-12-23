@@ -32,11 +32,13 @@ export function createCatalogRouter(
   const router = Router();
   router.get(
     '/',
+    optionalViewer,
     validateRequest({ query: catalogListQuerySchema }),
     controller.list,
   );
   router.get(
     '/:slug/recommendations',
+    optionalViewer,
     validateRequest({ params: productSlugParamsSchema }),
     controller.recommendations,
   );

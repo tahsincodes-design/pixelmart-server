@@ -2,6 +2,22 @@
 
 Express + strict TypeScript API for PixelMart. See `../docs/architecture.md` §8.2 for the target modular structure.
 
+## Features and technology
+
+- Express 5 modular REST API with strict TypeScript and Zod validation.
+- MongoDB native driver and Better Auth sessions, JWTs and role based access.
+- Stripe Checkout and payment reconciliation; private S3 compatible delivery storage.
+- Catalog, cart, checkout, orders, downloads, seller, admin and optional AI modules.
+- Health and readiness endpoints, request IDs, rate limits and centralized errors.
+
+## Frequently asked questions
+
+1. **What is this service?** The authoritative API behind the PixelMart storefront.
+2. **Which Node version is supported?** Node.js 22.
+3. **How do I run it locally?** Copy `.env.example` to `.env`, configure local values, then run `npm run dev`.
+4. **Where are customer deliverables stored in production?** In a private S3 compatible bucket, such as Cloudflare R2; public access must stay blocked.
+5. **How do I check release readiness?** Run `npm run typecheck`, `npm test`, and `npm run build`; verify `/readyz` after deployment.
+
 ## Scripts
 
 | Script | Purpose |

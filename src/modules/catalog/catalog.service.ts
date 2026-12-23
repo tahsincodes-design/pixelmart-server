@@ -22,12 +22,12 @@ import {
 import type { CatalogListQuery } from './catalog.validator.js';
 
 export interface CatalogService {
-  listPublicProducts(query: CatalogListQuery): Promise<PaginatedResult<PublicProductCard>>;
+  listPublicProducts(query: CatalogListQuery, principal?: AuthenticatedPrincipal): Promise<PaginatedResult<PublicProductCard>>;
   getPublicProductDetail(
     slug: string,
     principal?: AuthenticatedPrincipal,
   ): Promise<PublicProductDetail>;
-  getRecommendations(slug: string): Promise<PublicProductCard[]>;
+  getRecommendations(slug: string, principal?: AuthenticatedPrincipal): Promise<PublicProductCard[]>;
 }
 
 function isViewerEligible(
@@ -42,7 +42,7 @@ function isViewerEligible(
 
 export function createCatalogService(db: Db): CatalogService {
   return {
-    async listPublicProducts(query) {
+    async listPublicProducts(query, principal) {
       let categoryId: ObjectId | undefined;
       if (query.category !== undefined) {
         const resolved = await findPublicCategoryIdBySlug(db, query.category);
@@ -53,6 +53,9 @@ export function createCatalogService(db: Db): CatalogService {
       }
 
       const { rows, total } = await aggregatePublicProducts(db, {
+        ...(principal?.role === 'seller' && !principal.blocked
+          ? { sellerId: new ObjectId(principal.userId) }
+          : {}),
         ...(query.q !== undefined ? { keyword: query.q } : {}),
         ...(query.q !== undefined ? { keywordMode: 'substring' as const } : {}),
         ...(categoryId !== undefined ? { categoryId } : {}),
@@ -74,7 +77,10 @@ export function createCatalogService(db: Db): CatalogService {
     },
 
     async getPublicProductDetail(slug, principal) {
-      const row = await findPublicProductBySlug(db, slug);
+      const sellerId = principal?.role === 'seller' && !principal.blocked
+        ? new ObjectId(principal.userId)
+        : undefined;
+      const row = await findPublicProductBySlug(db, slug, sellerId);
       if (row === null) {
         throw new AppError(404, 'NOT_FOUND', 'The requested product was not found.');
       }
@@ -92,10 +98,13 @@ export function createCatalogService(db: Db): CatalogService {
       return toPublicProductDetail(row, viewer);
     },
 
-    async getRecommendations(slug) {
-      const source = await findPublicProductBySlug(db, slug);
+    async getRecommendations(slug, principal) {
+      const sellerId = principal?.role === 'seller' && !principal.blocked
+        ? new ObjectId(principal.userId)
+        : undefined;
+      const source = await findPublicProductBySlug(db, slug, sellerId);
       if (source === null) throw new AppError(404, 'NOT_FOUND', 'The requested product was not found.');
-      const rows = await findRelatedPublicProducts(db, source, 8);
+      const rows = await findRelatedPublicProducts(db, source, 8, sellerId);
       const seen = new Set<string>();
       return rows.filter((row) => {
         const id = row._id.toHexString();

@@ -17,7 +17,7 @@ export function createCatalogController(
     async list(req, res) {
       setNoStore(res);
       const query = validated<CatalogListQuery>(req, 'query');
-      const result = await getService().listPublicProducts(query);
+      const result = await getService().listPublicProducts(query, req.principal);
       res.status(200).json({ data: result.data, meta: result.meta });
     },
 
@@ -30,7 +30,7 @@ export function createCatalogController(
     async recommendations(req, res) {
       setNoStore(res);
       const params = validated<ProductSlugParams>(req, 'params');
-      const products = await getService().getRecommendations(params.slug);
+      const products = await getService().getRecommendations(params.slug, req.principal);
       res.status(200).json({ data: products });
     },
   };

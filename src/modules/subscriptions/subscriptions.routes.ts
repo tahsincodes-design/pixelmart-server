@@ -18,11 +18,11 @@ export function createSubscriptionsRouter(getDb: () => Db): Router {
     const active = subscription?.status === 'active' && subscription.currentPeriodEnd instanceof Date && subscription.currentPeriodEnd > now;
     const plan = active ? subscription.plan as string : 'free'; const limit = plan === 'premium' ? 500 : plan === 'pro' ? 100 : 15; const used = typeof usage?.count === 'number' ? usage.count : 0;
     const billing = await getDb().collection('seller_billing').find({ sellerId }).sort({ createdAt: -1 }).limit(50).toArray();
-    res.json({ data: { plan, status: active ? 'active' : subscription?.status ?? 'active', currentPeriodEnd: subscription?.currentPeriodEnd ?? null, cancelAtPeriodEnd: subscription?.cancelAtPeriodEnd ?? false, usage: { month, used, limit, remaining: Math.max(0, limit - used) }, plans: { free: { monthlyListingLimit: 15 }, pro: SELLER_PLANS.pro, premium: SELLER_PLANS.premium }, billingHistory: billing } });
+    res.json({ data: { plan, status: active ? 'active' : subscription?.status ?? 'active', currentPeriodEnd: subscription?.currentPeriodEnd ?? null, cancelAtPeriodEnd: subscription?.cancelAtPeriodEnd ?? false, usage: { month, used, limit, remaining: Math.max(0, limit - used) }, plans: { free: { monthlyListingLimit: 15 }, pro: { monthlyListingLimit: SELLER_PLANS.pro.monthlyListingLimit, monthlyPriceMinor: SELLER_PLANS.pro.monthlyPriceMinor, currency: SELLER_PLANS.pro.currency, benefits: SELLER_PLANS.pro.benefits }, premium: { monthlyListingLimit: SELLER_PLANS.premium.monthlyListingLimit, monthlyPriceMinor: SELLER_PLANS.premium.monthlyPriceMinor, currency: SELLER_PLANS.premium.currency, benefits: SELLER_PLANS.premium.benefits } }, billingHistory: billing } });
   } catch (error) { next(error); } });
   router.post('/checkout', validateRequest({ body: checkoutBody }), async (req, res, next) => { try {
     const { plan } = validated<z.infer<typeof checkoutBody>>(req, 'body'); const config = SELLER_PLANS[plan as PaidSellerPlan];
-    if (config.stripePriceId === undefined) throw new AppError(503, 'PLAN_NOT_CONFIGURED', `The ${plan} Stripe Price ID is not configured in subscriptions/plans.ts.`);
+    if (config.stripePriceId === undefined) throw new AppError(503, 'PLAN_NOT_CONFIGURED', `The ${plan} Stripe Price ID is not configured.`);
     if (env.stripeSecretKey === undefined || env.stripeSuccessUrl === undefined || env.stripeCancelUrl === undefined) throw new AppError(503, 'PAYMENTS_NOT_CONFIGURED', 'Stripe Checkout is not configured.');
     const sellerId = new ObjectId(req.principal!.userId); const collection = getDb().collection('seller_subscriptions'); const now = new Date();
     try {
