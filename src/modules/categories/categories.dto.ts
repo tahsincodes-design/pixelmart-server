@@ -39,6 +39,7 @@ export const adminCategorySchema = z.strictObject({
   lastChangeReason: z.string().nullable(),
   createdAt: z.string(),
   updatedAt: z.string(),
+  productCount: z.number().int().nonnegative().optional(),
 });
 
 export type AdminCategory = z.infer<typeof adminCategorySchema>;
@@ -60,7 +61,7 @@ export function toCategoryPublic(doc: CategoryDocument): CategoryPublic {
   };
 }
 
-export function toAdminCategory(doc: CategoryDocument): AdminCategory {
+export function toAdminCategory(doc: CategoryDocument, productCount?: number): AdminCategory {
   return {
     id: idToString(doc._id),
     name: doc.name,
@@ -73,5 +74,6 @@ export function toAdminCategory(doc: CategoryDocument): AdminCategory {
       typeof doc.lastChangeReason === 'string' ? doc.lastChangeReason : null,
     createdAt: serializeDate(doc.createdAt),
     updatedAt: serializeDate(doc.updatedAt),
+    ...(productCount !== undefined ? { productCount } : {}),
   };
 }

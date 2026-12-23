@@ -45,10 +45,24 @@ function buildAdminFilter(filter: AdminCategoryFilter): Filter<CategoryDocument>
   const query: Filter<CategoryDocument> = { deletedAt: null };
   if (filter.active !== undefined) query.active = filter.active;
   if (filter.q !== undefined) {
-    const prefix = new RegExp(`^${escapeRegex(filter.q)}`, 'i');
-    query.$or = [{ name: prefix }, { slug: prefix }];
+    const partial = new RegExp(escapeRegex(filter.q), 'i');
+    query.$or = [{ name: partial }, { slug: partial }];
   }
   return query;
+}
+
+export async function listSellerCategories(db: Db, q: string | undefined, skip: number, limit: number): Promise<{ docs: CategoryDocument[]; total: number }> {
+  const query: Filter<CategoryDocument> = { active: true, deletedAt: null };
+  if (q !== undefined && q.trim() !== '') {
+    const partial = new RegExp(escapeRegex(q.trim()), 'i');
+    query.$or = [{ name: partial }, { slug: partial }];
+  }
+  const collection = categories(db);
+  const [docs, total] = await Promise.all([
+    collection.find(query, { projection: PUBLIC_PROJECTION }).sort({ name: 1, _id: 1 }).skip(skip).limit(limit).toArray(),
+    collection.countDocuments(query),
+  ]);
+  return { docs, total };
 }
 
 export async function listPublicCategories(

@@ -27,6 +27,7 @@ import {
   createSellerCategoryBodySchema,
   deleteCategoryBodySchema,
   publicCategoryListQuerySchema,
+  sellerCategoryListQuerySchema,
   updateCategoryBodySchema,
 } from './categories.validator.js';
 
@@ -358,7 +359,7 @@ test('admin category list reads active filter and returns paginated admin DTOs',
   const or = findFilter.$or as Array<{ name?: RegExp; slug?: RegExp }>;
   assert.equal(or.length, 2);
   assert.equal(or[0]?.name?.test('UI.Kits Pro'), true);
-  assert.equal(or[0]?.name?.test('Super UI.Kits'), false);
+  assert.equal(or[0]?.name?.test('Super UI.Kits'), true);
   assert.equal(or[1]?.slug?.test('ui.kits'), true);
   assert.equal(or[0]?.name?.test('UIxKits'), false);
   assert.deepEqual(findCapture?.sort, { name: 1, _id: 1 });
@@ -423,6 +424,23 @@ test('public category list returns active non-deleted categories in name order',
   ]);
 });
 
+test('seller category lookup matches partial names and slugs and returns only existing active categories', async () => {
+  let captured: Record<string, unknown> | undefined;
+  const { db } = createFakeCategoriesDb({
+    findCategories: (request) => { captured = request.filter; return [categoryDoc()]; },
+    countCategories: () => 1,
+  });
+  const seller: AuthenticatedPrincipal = { ...adminPrincipal, role: 'seller' };
+  const result = await createCategoriesService(db).listSeller(seller, sellerCategoryListQuerySchema.parse({ q: 'kit', page: '1', limit: '20' }));
+  assert.equal(result.data.length, 1);
+  assert.deepEqual(captured?.active, true);
+  assert.deepEqual(captured?.deletedAt, null);
+  const clauses = captured?.$or as Array<{ name?: RegExp; slug?: RegExp }>;
+  assert.equal(clauses[0]?.name?.test('UI Kits'), true);
+  assert.equal(clauses[0]?.name?.test('Product Kits'), true);
+  assert.equal(clauses[1]?.slug?.test('ui-kits'), true);
+});
+
 test('admin list returns empty page with zero totalPages', async () => {
   const { db } = createFakeCategoriesDb();
   const result = await createCategoriesService(db).listAdmin(
@@ -447,7 +465,7 @@ test('category creation persists server audit fields and normalized input', asyn
   const created = await service.createCategory(
     adminPrincipal,
     createCategoryBodySchema.parse({
-      name: '  UI Kits  ',
+      name: '  UI   Kits  ',
       slug: '  UI-Kits  ',
       description: '  Interface kits  ',
     }),
@@ -1046,6 +1064,12 @@ test('seller category route enforces seller role and exposes only the public cat
 
   const surface = await startSurface(app);
   try {
+    const matches = await fetch(`${surface.baseUrl}/api/v1/seller/categories?q=hand`);
+    assert.equal(matches.status, 200);
+    assert.deepEqual(await matches.json(), { data: [], meta: { page: 1, limit: 20, total: 0, totalPages: 0 } });
+    const buyerSearch = await fetch(`${surface.baseUrl}/api/v1/seller/categories?q=hand`, { headers: { 'x-test-role': 'buyer' } });
+    assert.equal(buyerSearch.status, 403);
+
     const created = await fetch(`${surface.baseUrl}/api/v1/seller/categories`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -1082,6 +1106,7 @@ test('seller category route enforces seller role and exposes only the public cat
 function defaultCategoriesService(): CategoriesService {
   return {
     listPublic: async () => ({ data: [], meta: { page: 1, limit: 20, total: 0, totalPages: 0 } }),
+    listSeller: async () => ({ data: [], meta: { page: 1, limit: 20, total: 0, totalPages: 0 } }),
     listAdmin: async () => ({ data: [], meta: { page: 1, limit: 20, total: 0, totalPages: 0 } }),
     createCategory: async () => toAdminCategory(categoryDoc()),
     createSellerCategory: async () => toCategoryPublic(categoryDoc()),

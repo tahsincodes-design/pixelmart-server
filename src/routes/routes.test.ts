@@ -81,7 +81,7 @@ test('OpenAPI 3.1 contract covers orders, checkout, catalog, governance and sell
   );
   assert.deepEqual(
     Object.keys(paths['/api/v1/seller/categories'] ?? {}).sort(),
-    ['post'],
+    ['get', 'post'],
   );
 
   const components = document.components as {

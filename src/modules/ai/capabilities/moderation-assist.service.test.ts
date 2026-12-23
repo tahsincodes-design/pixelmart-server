@@ -27,7 +27,10 @@ function fakeDb(options: { product?: SellerProductDocument | null; usageCount?: 
       if (name === 'products') return { findOne: async () => current };
       if (name === 'categories') return {
         findOne: async (filter: Record<string, unknown>) => filter.active === true ? { name: 'UI Kits', slug: 'ui-kits' } : null,
-        find: () => ({ toArray: async () => [{ _id: categoryId, name: 'UI Kits', slug: 'ui-kits' }] }),
+        find: () => ({ sort() { return this; }, toArray: async () => [
+          { _id: categoryId, name: 'UI Kits', slug: 'ui-kits' },
+          { _id: new ObjectId('67c000000000000000000002'), name: 'Graphics', slug: 'graphics' },
+        ] }),
       };
       if (name === 'users') return { find: () => ({ toArray: async () => [] }) };
       if (name === 'ai_usage') return { findOneAndUpdate: async (filter: Record<string, unknown>) => ({
@@ -81,6 +84,20 @@ test('validates and sanitizes AI output while passing safe listing metadata', as
   assert.match(provider.calls[0]?.user ?? '', /"categoryActive":true/);
   assert.match(provider.calls[0]?.user ?? '', /"privateDeliverableValid":true/);
   assert.doesNotMatch(provider.calls[0]?.user ?? '', /private\/key|sellerId/);
+});
+
+test('category suggestions are restricted to active server categories and never change product data', async () => {
+  const provider = new MockAiProvider({ defaultText: JSON.stringify({
+    riskLevel: 'low', detectedIssues: [], missingOrInconsistentInformation: [],
+    suggestedAction: 'approve', suggestionExplanation: 'The listing is complete.',
+    categorySuggestions: ['graphics', 'not-a-category', 'ui-kits'],
+  }) });
+  const fake = fakeDb();
+  const before = JSON.stringify(fake.current());
+  const result = await createModerationAssistService(fake.db, provider).analyze(admin, productId.toHexString());
+  assert.deepEqual(result.categorySuggestions, [{ slug: 'graphics', name: 'Graphics' }]);
+  assert.match(provider.calls[0]?.user ?? '', /"allowedCategories"/);
+  assert.equal(JSON.stringify(fake.current()), before);
 });
 
 test('invalid model output and provider errors become safe unavailable errors', async () => {

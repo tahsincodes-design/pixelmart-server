@@ -10,6 +10,7 @@ import {
   createSellerCategoryBodySchema,
   deleteCategoryBodySchema,
   publicCategoryListQuerySchema,
+  sellerCategoryListQuerySchema,
   updateCategoryBodySchema,
 } from './categories.validator.js';
 
@@ -68,6 +69,7 @@ export function createCategoriesSellerRouter(
   const controller = createCategoriesController(getService);
   const router = Router();
   router.use(auth.authenticate ?? verifyToken(), auth.authorizeSeller ?? verifySeller);
+  router.get('/', validateRequest({ query: sellerCategoryListQuerySchema }), controller.listSeller);
   router.post(
     '/',
     validateRequest({ body: createSellerCategoryBodySchema }),

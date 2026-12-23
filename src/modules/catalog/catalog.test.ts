@@ -132,14 +132,14 @@ test('CAT-U01: catalog query parser rejects invalid values, unknown params and r
   }
 });
 
-test('CAT-U01: substring search escapes regex operators and stays title-only', () => {
+test('CAT-U01: substring search escapes regex operators and covers listing and category fields', () => {
   assert.equal(escapeCatalogSearch('a.*(b)'), 'a\\.\\*\\(b\\)');
   const pipeline = buildCatalogPipeline(
     catalogPipelineInput({ keyword: 'ui.*', keywordMode: 'substring' }),
   );
-  const match = (pipeline[0] as { $match: Record<string, unknown> }).$match;
-  assert.deepEqual(match.title, { $regex: 'ui\\.\\*', $options: 'i' });
-  assert.equal('$text' in match, false);
+  const searchStage = pipeline.find((stage) => '$match' in stage && '$or' in stage.$match) as { $match: { $or: Array<Record<string, RegExp>> } };
+  assert.deepEqual(searchStage.$match.$or.map((item) => Object.keys(item)[0]), ['title', 'description', 'tags', 'category.name', 'category.slug']);
+  assert.ok(searchStage.$match.$or.every((item) => String(Object.values(item)[0]) === '/ui\\.\\*/i'));
 });
 
 test('CAT-U02: price boundaries are inclusive and equal bounds are valid', () => {
@@ -217,7 +217,7 @@ test('CAT-U01: catalog pipeline uses the shared predicate, AND filters and deter
   assert.deepEqual(basePipeline[0], {
     $match: { status: 'approved', published: true, deletedAt: null },
   });
-  assert.deepEqual(basePipeline[1], { $sort: { createdAt: -1, _id: -1 } });
+  assert.deepEqual(basePipeline[5], { $sort: { createdAt: -1, _id: -1 } });
 
   const serializedBase = JSON.stringify(basePipeline);
   assert.match(serializedBase, /"role":"seller"/);
@@ -225,7 +225,7 @@ test('CAT-U01: catalog pipeline uses the shared predicate, AND filters and deter
   assert.match(serializedBase, /"active":true/);
   assert.doesNotMatch(serializedBase, /storageKey|deliverable|moderation|versionHistory/);
 
-  const lookupUser = basePipeline[2] as {
+  const lookupUser = basePipeline[1] as {
     $lookup: { from: string; pipeline: Array<{ $match: Record<string, unknown> }> };
   };
   assert.equal(lookupUser.$lookup.from, 'users');
@@ -252,11 +252,10 @@ test('CAT-U01: catalog pipeline uses the shared predicate, AND filters and deter
       published: true,
       deletedAt: null,
       categoryId,
-      title: { $regex: 'ui kit', $options: 'i' },
       priceMinor: { $gte: 1000, $lte: 5000 },
     },
   });
-  assert.deepEqual(combinedPipeline[1], { $sort: { priceMinor: -1, _id: -1 } });
+  assert.deepEqual(combinedPipeline[6], { $sort: { priceMinor: -1, _id: -1 } });
 
   const facet = combinedPipeline.at(-1) as {
     $facet: { data: Array<Record<string, unknown>>; meta: Array<Record<string, unknown>> };
@@ -265,9 +264,9 @@ test('CAT-U01: catalog pipeline uses the shared predicate, AND filters and deter
   assert.deepEqual(facet.$facet.meta, [{ $count: 'total' }]);
 
   const ascending = buildCatalogPipeline(catalogPipelineInput({ sort: 'price_asc' }));
-  assert.deepEqual(ascending[1], { $sort: { priceMinor: 1, _id: 1 } });
+  assert.deepEqual(ascending[5], { $sort: { priceMinor: 1, _id: 1 } });
 
-  const projectStage = combinedPipeline[6] as { $project: Record<string, unknown> };
+  const projectStage = combinedPipeline[7] as { $project: Record<string, unknown> };
   assert.deepEqual(Object.keys(projectStage.$project).sort(), [
     '_id',
     'category',
@@ -451,7 +450,6 @@ test('CAT-U01/I03: catalog service maps public rows and pagination metadata', as
     published: true,
     deletedAt: null,
     categoryId,
-    title: { $regex: 'ui', $options: 'i' },
     priceMinor: { $gte: 100, $lte: 5000 },
   });
   const facet = capturedPipeline.at(-1) as {

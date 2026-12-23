@@ -59,10 +59,12 @@ export const moderationAssistModelOutputSchema = z.strictObject({
   missingOrInconsistentInformation: z.array(moderationText(240)).max(10),
   suggestedAction: z.enum(['approve', 'request_changes', 'reject']),
   suggestionExplanation: moderationText(600),
+  categorySuggestions: z.array(z.string().regex(SLUG_PATTERN)).max(3).default([]),
 });
 export type ModerationAssistModelOutput = z.infer<typeof moderationAssistModelOutputSchema>;
 export const moderationAssistOutputSchema = moderationAssistModelOutputSchema.extend({
   policyConcerns: z.array(moderationText(400)).max(10),
+  categorySuggestions: z.array(z.strictObject({ slug: z.string().regex(SLUG_PATTERN), name: moderationText(60) })).max(3),
 });
 export type ModerationAssistOutput = z.infer<typeof moderationAssistOutputSchema>;
 

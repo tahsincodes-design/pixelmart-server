@@ -11,11 +11,13 @@ import type {
   CreateSellerCategoryBody,
   DeleteCategoryBody,
   PublicCategoryListQuery,
+  SellerCategoryListQuery,
   UpdateCategoryBody,
 } from './categories.validator.js';
 
 export interface CategoriesController {
   listPublic: RequestHandler;
+  listSeller: RequestHandler;
   listAdmin: RequestHandler;
   create: RequestHandler;
   createSeller: RequestHandler;
@@ -43,6 +45,14 @@ export function createCategoriesController(
       setNoStore(res);
       const query = validated<PublicCategoryListQuery>(req, 'query');
       const result = await getService().listPublic(query);
+      res.status(200).json({ data: result.data, meta: result.meta });
+    },
+
+    async listSeller(req, res) {
+      setNoStore(res);
+      const principal = requirePrincipal(req);
+      const query = validated<SellerCategoryListQuery>(req, 'query');
+      const result = await getService().listSeller(principal, query);
       res.status(200).json({ data: result.data, meta: result.meta });
     },
 

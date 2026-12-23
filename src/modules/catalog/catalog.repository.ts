@@ -105,23 +105,20 @@ function buildLookupStages(): Document[] {
 export function buildCatalogPipeline(input: CatalogPipelineInput): Document[] {
   const match: Record<string, unknown> = { ...buildPublicProductFilter() };
   if (input.categoryId !== undefined) match.categoryId = input.categoryId;
-  if (input.keyword !== undefined) {
-    if (input.keywordMode === 'substring') {
-      match.title = { $regex: escapeCatalogSearch(input.keyword), $options: 'i' };
-    } else {
-      match.$text = { $search: input.keyword };
-    }
-  }
-
   const priceFilter: Record<string, number> = {};
   if (input.minPriceMinor !== undefined) priceFilter.$gte = input.minPriceMinor;
   if (input.maxPriceMinor !== undefined) priceFilter.$lte = input.maxPriceMinor;
   if (Object.keys(priceFilter).length > 0) match.priceMinor = priceFilter;
 
+  const search = input.keyword === undefined ? null : new RegExp(escapeCatalogSearch(input.keyword), 'i');
   return [
     { $match: match },
-    { $sort: sortSpecFor(input.sort) },
     ...buildLookupStages(),
+    ...(search === null ? [] : [{ $match: { $or: [
+      { title: search }, { description: search }, { tags: search },
+      { 'category.name': search }, { 'category.slug': search },
+    ] } }]),
+    { $sort: sortSpecFor(input.sort) },
     { $project: PUBLIC_PRODUCT_PROJECTION },
     {
       $facet: {

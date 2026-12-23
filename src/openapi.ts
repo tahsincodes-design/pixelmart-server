@@ -20,6 +20,7 @@ import {
 } from './modules/admin-products/admin-products.validator.js';
 import {
   adminCategoryListQuerySchema,
+  sellerCategoryListQuerySchema,
   categoryIdParamsSchema,
   createCategoryBodySchema,
   createSellerCategoryBodySchema,
@@ -561,6 +562,20 @@ export function buildOpenApiDocument(): JsonObject {
         },
       },
       '/api/v1/seller/categories': {
+        get: {
+          operationId: 'searchSellerCategories',
+          tags: ['Seller Categories'],
+          summary: 'Search active categories available to the authenticated seller',
+          description: 'Returns active category records matching a partial name or slug query. Search is scoped to existing shared category records and does not create categories.',
+          ...securityMetadata([{ bearerAuth: [] }]),
+          parameters: parametersFromObjectSchema(sellerCategoryListQuerySchema, 'query'),
+          responses: {
+            '200': response('Matching active seller categories.', collectionEnvelope('CategoryPublic')),
+            '400': errorResponse('Invalid list query.'),
+            '401': errorResponse('Authentication required.'),
+            '403': errorResponse('Seller role required or account blocked.'),
+          },
+        },
         post: {
           operationId: 'createSellerCategory',
           tags: ['Seller Categories'],

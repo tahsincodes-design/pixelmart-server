@@ -492,7 +492,7 @@ test('admin routes deny sellers and validate requests before calling the service
   let assistCalls = 0;
   app.use('/api/v1/admin/products', testPrincipal, verifyAdmin, createAdminProductsRouter(() => service, async () => {
     assistCalls += 1;
-    return { riskLevel: 'low', detectedIssues: [], policyConcerns: [], missingOrInconsistentInformation: [], suggestedAction: 'approve', suggestionExplanation: 'No material listing issue was identified.' };
+    return { riskLevel: 'low', detectedIssues: [], policyConcerns: [], missingOrInconsistentInformation: [], suggestedAction: 'approve', suggestionExplanation: 'No material listing issue was identified.', categorySuggestions: [] };
   }));
   app.use('/api/v1/disabled-products', createAdminProductsRouter(() => service));
   app.use(notFoundHandler);

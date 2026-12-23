@@ -3,6 +3,7 @@ import { env } from '../../../config/env.js';
 import { AppError } from '../../../shared/errors.js';
 import { findAdminProduct } from '../../admin-products/admin-products.repository.js';
 import { findActiveCategoryForModeration } from '../../seller-products/seller-products.repository.js';
+import { listActivePublicCategoryOptions } from '../../categories/categories.repository.js';
 import type { AuthenticatedPrincipal } from '../../auth/middleware.js';
 import { AiUnavailableError, toAiUnavailableError } from '../ai.errors.js';
 import { sanitizeMultilineText, sanitizePlainText } from '../ai.guardrails.js';
@@ -45,6 +46,7 @@ export function createModerationAssistService(
 
       const product = record.product;
       const activeCategory = await findActiveCategoryForModeration(db, product.categoryId);
+      const allowedCategories = await listActivePublicCategoryOptions(db);
       const deliverable = product.deliverable;
       const privateDeliverableValid =
         deliverable != null &&
@@ -79,6 +81,7 @@ export function createModerationAssistService(
               previewCount: product.previewMedia?.length ?? 0,
               privateDeliverableValid,
             },
+            allowedCategories: allowedCategories.map(({ slug, name }) => ({ slug, name })),
             documentedWorkflowRequirements: [
               'Approval requires a pending, unpublished submission.',
               'Approval requires an active category, a valid listing, at least one preview image, and a valid private deliverable.',
@@ -100,9 +103,16 @@ export function createModerationAssistService(
           missingOrInconsistentInformation: parsed.missingOrInconsistentInformation.map((item) => sanitizePlainText(item, 240)),
           suggestionExplanation: sanitizeMultilineText(parsed.suggestionExplanation, 600),
         };
+        const allowedSlugs = new Set(allowedCategories.map((category) => category.slug));
+        const categorySuggestions = parsed.categorySuggestions
+          .filter((slug) => slug !== activeCategory?.slug && allowedSlugs.has(slug))
+          .map((slug) => allowedCategories.find((category) => category.slug === slug))
+          .filter((category): category is (typeof allowedCategories)[number] => category !== undefined)
+          .map(({ slug, name }) => ({ slug, name }));
         return moderationAssistOutputSchema.parse({
           ...moderationAssistModelOutputSchema.parse(sanitized),
           policyConcerns: [],
+          categorySuggestions,
         });
       } catch (error) {
         throw toAiUnavailableError(error);

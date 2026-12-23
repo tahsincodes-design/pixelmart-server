@@ -18,6 +18,8 @@ export const adminCategoryListQuerySchema = z.strictObject({
   ...paginationQueryShape(20),
 });
 
+export const sellerCategoryListQuerySchema = z.strictObject({ q: optionalQueryTextSchema(100), ...paginationQueryShape(20) });
+
 export const categoryIdParamsSchema = z.strictObject({
   id: objectIdSchema,
 });
@@ -63,6 +65,7 @@ export const deleteCategoryBodySchema = z.strictObject({
 
 export type PublicCategoryListQuery = z.infer<typeof publicCategoryListQuerySchema>;
 export type AdminCategoryListQuery = z.infer<typeof adminCategoryListQuerySchema>;
+export type SellerCategoryListQuery = z.infer<typeof sellerCategoryListQuerySchema>;
 export type CategoryIdParams = z.infer<typeof categoryIdParamsSchema>;
 export type CreateCategoryBody = z.infer<typeof createCategoryBodySchema>;
 export type CreateSellerCategoryBody = z.infer<typeof createSellerCategoryBodySchema>;

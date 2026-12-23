@@ -12,12 +12,12 @@ import {
 import {
   countProductsReferencingCategory,
   findActiveCategoryById,
-  findCategoryByName,
   findCategoryByNameInsensitive,
   findCategoryBySlugAnyState,
   insertCategory,
   listAdminCategories,
   listPublicCategories,
+  listSellerCategories,
   updateCategory as updateCategoryRecord,
   type AdminCategoryFilter,
   type CategoryUpdate,
@@ -28,11 +28,13 @@ import type {
   CreateSellerCategoryBody,
   DeleteCategoryBody,
   PublicCategoryListQuery,
+  SellerCategoryListQuery,
   UpdateCategoryBody,
 } from './categories.validator.js';
 
 export interface CategoriesService {
   listPublic(query: PublicCategoryListQuery): Promise<PaginatedResult<CategoryPublic>>;
+  listSeller(principal: AuthenticatedPrincipal, query: SellerCategoryListQuery): Promise<PaginatedResult<CategoryPublic>>;
   listAdmin(
     principal: AuthenticatedPrincipal,
     query: AdminCategoryListQuery,
@@ -89,6 +91,10 @@ export function slugifyCategoryName(name: string): string {
     .replace(/-+$/g, '');
 }
 
+function normalizeCategoryName(name: string): string {
+  return name.trim().replace(/\s+/g, ' ');
+}
+
 function categorySlugIsUsable(slug: string): boolean {
   return /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug) && slug.length >= 2;
 }
@@ -127,6 +133,12 @@ export function createCategoriesService(db: Db): CategoriesService {
       };
     },
 
+    async listSeller(principal, query) {
+      assertSellerPrincipal(principal);
+      const { docs, total } = await listSellerCategories(db, query.q, skipFor(query.page, query.limit), query.limit);
+      return { data: docs.map(toCategoryPublic), meta: buildPaginationMeta(query.page, query.limit, total) };
+    },
+
     async listAdmin(principal, query) {
       assertAdminPrincipal(principal);
       const filter: AdminCategoryFilter = {};
@@ -138,25 +150,27 @@ export function createCategoriesService(db: Db): CategoriesService {
         skipFor(query.page, query.limit),
         query.limit,
       );
+      const counts = await Promise.all(docs.map((doc) => countProductsReferencingCategory(db, doc._id)));
       return {
-        data: docs.map(toAdminCategory),
+        data: docs.map((doc, index) => toAdminCategory(doc, counts[index] ?? 0)),
         meta: buildPaginationMeta(query.page, query.limit, total),
       };
     },
 
     async createCategory(principal, input) {
       const actorId = assertAdminPrincipal(principal);
+      const name = normalizeCategoryName(input.name);
 
       if ((await findCategoryBySlugAnyState(db, input.slug)) !== null) {
         throw duplicateSlugError();
       }
-      if ((await findCategoryByName(db, input.name)) !== null) {
+      if ((await findCategoryByNameInsensitive(db, name)) !== null) {
         throw duplicateNameError();
       }
 
       const now = new Date();
       const doc: Omit<CategoryDocument, '_id'> = {
-        name: input.name,
+        name,
         slug: input.slug,
         active: input.active,
         createdBy: actorId,
@@ -182,7 +196,8 @@ export function createCategoriesService(db: Db): CategoriesService {
 
     async createSellerCategory(principal, input) {
       const actorId = assertSellerPrincipal(principal);
-      const slugBase = slugifyCategoryName(input.name);
+      const name = normalizeCategoryName(input.name);
+      const slugBase = slugifyCategoryName(name);
       if (!categorySlugIsUsable(slugBase)) {
         throw new AppError(
           400,
@@ -191,7 +206,7 @@ export function createCategoriesService(db: Db): CategoriesService {
           [{ field: 'name', message: 'Use letters or numbers in the category name.' }],
         );
       }
-      if ((await findCategoryByNameInsensitive(db, input.name)) !== null) {
+      if ((await findCategoryByNameInsensitive(db, name)) !== null) {
         throw duplicateNameError();
       }
 
@@ -206,7 +221,7 @@ export function createCategoriesService(db: Db): CategoriesService {
 
       const now = new Date();
       const doc: Omit<CategoryDocument, '_id'> = {
-        name: input.name,
+        name,
         slug,
         active: true,
         createdBy: actorId,
@@ -245,7 +260,7 @@ export function createCategoriesService(db: Db): CategoriesService {
         }
       }
       if (input.name !== undefined) {
-        const sameName = await findCategoryByName(db, input.name, id);
+        const sameName = await findCategoryByNameInsensitive(db, normalizeCategoryName(input.name), id);
         if (sameName !== null) {
           throw duplicateNameError();
         }
@@ -255,7 +270,7 @@ export function createCategoriesService(db: Db): CategoriesService {
         updatedBy: actorId,
         updatedAt: new Date(),
       };
-      if (input.name !== undefined) update.name = input.name;
+      if (input.name !== undefined) update.name = normalizeCategoryName(input.name);
       if (input.slug !== undefined) update.slug = input.slug;
       if (input.description !== undefined) update.description = input.description;
       if (input.active !== undefined) update.active = input.active;
