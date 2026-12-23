@@ -36,6 +36,7 @@ export type PublicProductCard = z.infer<typeof publicProductCardSchema>;
 export const publicProductDetailSchema = z.strictObject({
   ...publicProductCardSchema.shape,
   description: z.string(),
+  tags: z.array(z.string()),
   previewMedia: z.array(previewMediaSchema),
   updatedAt: z.string(),
   viewer: z.strictObject({ owned: z.boolean() }).nullable(),
@@ -133,6 +134,9 @@ export function toPublicProductDetail(
   return {
     ...card,
     description: typeof row.description === 'string' ? row.description : '',
+    tags: Array.isArray(row.tags)
+      ? row.tags.filter((tag): tag is string => typeof tag === 'string')
+      : [],
     previewMedia,
     updatedAt: serializeDate(row.updatedAt),
     viewer: viewer === null ? null : { owned: viewer.owned },

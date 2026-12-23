@@ -9,7 +9,7 @@ import { parseAiJsonOutput } from '../ai.validation.js';
 import { listingAssistantOutputSchema, type ListingAssistantBody, type ListingAssistantOutput } from '../ai.validator.js';
 import type { AiProvider } from '../provider.js';
 
-export function createListingAssistantService(db: Db, provider: AiProvider | null, dailyCap = env.aiDailyCapCatalogSearch) {
+export function createListingAssistantService(db: Db, provider: AiProvider | null, dailyCap = env.aiDailyCapListingAssistant) {
   return {
     async generate(input: ListingAssistantBody & { subjectKey: string; requestId?: string }): Promise<ListingAssistantOutput> {
       if (provider === null || !provider.available) throw new AiUnavailableError('unavailable');

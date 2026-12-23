@@ -7,7 +7,9 @@ dist/
 
 # Environment files
 .env
+.env.staging
 .env.*
+
 !.env.example
 
 # Logs

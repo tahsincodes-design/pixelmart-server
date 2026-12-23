@@ -331,6 +331,7 @@ test('CAT-U05: public DTO mappers allowlist fields and sort preview media', () =
     'priceMinor',
     'seller',
     'slug',
+    'tags',
     'title',
     'updatedAt',
     'viewer',

@@ -16,6 +16,63 @@ Express + strict TypeScript API for PixelMart. See `../docs/architecture.md` §8
 | `npm run auth:smoke` | Smoke-test Better Auth flows using an in-memory adapter |
 | `npm run admin:bootstrap` | Manually bootstrap or promote an Admin; never runs with the API |
 
+## Vercel deployment
+
+Set the Vercel project **Root Directory** to `pixelmart-server`. The repository
+root rewrite in `vercel.json` sends requests to the serverless entry point at
+`api/index.ts`, which forwards them to the existing Express app. The Express
+route mounts remain unchanged, including `/api/v1/*` and `/api/auth/*`.
+
+Configure the server variables listed below in Vercel Project Settings →
+Environment Variables for each environment you use. At minimum, provide
+`NODE_ENV=production`, `MONGODB_URI`, `DB_NAME`, `BETTER_AUTH_URL` (the deployed
+origin ending in `/api/auth`), and a unique `BETTER_AUTH_SECRET` of at least 32
+characters. Configure `TRUSTED_ORIGINS` for the browser origins when using
+cross-origin requests. Set payment and OAuth variables only when those
+integrations are enabled.
+
+Server project variable groups:
+
+- Required core: `NODE_ENV`, `MONGODB_URI`, `DB_NAME`, `BETTER_AUTH_URL`,
+  `BETTER_AUTH_SECRET`.
+- Private R2 storage: `STORAGE_DRIVER=s3`, `S3_ENDPOINT`, `S3_REGION`,
+  `S3_BUCKET_PRIVATE`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`. For R2 use
+  the account’s S3 API endpoint and region `auto`.
+- AI: `AI_PROVIDER=openai-compatible`, `AI_BASE_URL`, `AI_API_KEY`, `AI_MODEL`,
+  and `AI_IP_HASH_SECRET`. To show and enable admin moderation assistance, also
+  set `FEATURE_AI_MODERATION_ASSIST=true`. Seller listing assistance uses the
+  same configured provider. Keep these variables server-only.
+- Stripe (optional, all four together): `STRIPE_SECRET_KEY`,
+  `STRIPE_WEBHOOK_SECRET`, `STRIPE_SUCCESS_URL`, `STRIPE_CANCEL_URL`.
+- Google OAuth (optional, both together): `GOOGLE_CLIENT_ID` and
+  `GOOGLE_CLIENT_SECRET`.
+- Cross-origin browser access: `TRUSTED_ORIGINS` is the comma-separated list
+  of exact client origins. `TRUST_PROXY_HOPS` may be set for the deployment’s
+  known proxy topology. `PORT` is used only by local `npm start`.
+
+Other supported server settings include `JWT_ISSUER`, `JWT_AUDIENCE`,
+`JWT_TTL_SECONDS`, `JWT_JWKS_URL`, `JWT_ROTATION_INTERVAL_SECONDS`,
+`JWT_GRACE_PERIOD_SECONDS`, `SESSION_EXPIRES_IN_SECONDS`,
+`SESSION_UPDATE_AGE_SECONDS`, `COOKIE_DOMAIN`, `MARKETPLACE_CURRENCY`,
+`UPLOAD_MAX_BYTES`, `UPLOAD_ALLOWED_MIME_TYPES`, upload/auth rate-limit
+settings, the AI timeout/output/daily-cap settings, `FEATURE_AI_RECOMMENDATIONS`,
+and `FEATURE_AI_MODERATION_ASSIST`. Admin bootstrap variables are for the
+one-off bootstrap command and should not be configured for the running API.
+
+For private uploads, set `STORAGE_DRIVER=s3`, `S3_ENDPOINT` to the Cloudflare R2
+S3 API endpoint, `S3_REGION=auto`, `S3_BUCKET_PRIVATE` to the private R2 bucket,
+and the R2 access key pair in `S3_ACCESS_KEY_ID` and `S3_SECRET_ACCESS_KEY`.
+Keep the bucket private and scope the token to the required object operations.
+Vercel injects these values into the function environment; no secrets belong in
+the repository. Production configuration validation rejects local filesystem
+storage, so uploaded deliverables remain in R2 across serverless invocations.
+
+Deploy from the Vercel CLI while in `pixelmart-server`, or connect the
+repository and select that root directory in the Vercel project. Vercel detects
+the Node.js function from `api/index.ts`; no separate long-running `npm start`
+process is required. Local development remains `npm run dev`, and staging
+remains `npm run dev:staging`.
+
 ## Environment
 
 Copy `.env.example` to `.env` and adjust values. Configuration is validated with Zod at startup; the process exits on missing or malformed values without printing secrets.

@@ -1,4 +1,8 @@
-import 'dotenv/config';
+import dotenv from 'dotenv';
+dotenv.config({
+  path: process.env.PIXELMART_ENV_FILE ?? '.env',
+  override: process.env.PIXELMART_ENV_FILE !== undefined,
+});
 import { ConnectionString } from 'mongodb-connection-string-url';
 import { z } from 'zod';
 import { DEFAULT_DELIVERABLE_MIME_TYPES, SUPPORTED_DELIVERABLE_TYPES } from '../integrations/storage/upload-types.js';
