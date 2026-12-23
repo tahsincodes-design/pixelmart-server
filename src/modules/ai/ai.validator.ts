@@ -48,6 +48,24 @@ export const listingAssistantOutputSchema = z.strictObject({
 });
 export type ListingAssistantOutput = z.infer<typeof listingAssistantOutputSchema>;
 
+const moderationText = (max: number) => z.string().trim().min(1).max(max);
+export const moderationAssistModelOutputSchema = z.strictObject({
+  riskLevel: z.enum(['low', 'medium', 'high']),
+  detectedIssues: z.array(z.strictObject({
+    kind: z.enum(['quality_concern', 'missing_information', 'inconsistency']),
+    evidence: moderationText(300),
+    explanation: moderationText(400),
+  })).max(10),
+  missingOrInconsistentInformation: z.array(moderationText(240)).max(10),
+  suggestedAction: z.enum(['approve', 'request_changes', 'reject']),
+  suggestionExplanation: moderationText(600),
+});
+export type ModerationAssistModelOutput = z.infer<typeof moderationAssistModelOutputSchema>;
+export const moderationAssistOutputSchema = moderationAssistModelOutputSchema.extend({
+  policyConcerns: z.array(moderationText(400)).max(10),
+});
+export type ModerationAssistOutput = z.infer<typeof moderationAssistOutputSchema>;
+
 const KEYWORD_ALLOWED_PATTERN =
   /^[\p{L}\p{M}\p{N}][\p{L}\p{M}\p{N} &'’.,+\-()/]*$/u;
 

@@ -22,6 +22,7 @@ test('OpenAPI 3.1 contract covers orders, checkout, catalog, governance and sell
     '/api/v1/admin/products',
     '/api/v1/admin/products/{id}',
     '/api/v1/admin/products/{id}/moderation',
+    '/api/v1/admin/products/{id}/moderation-assist',
     '/api/v1/ai/catalog-search',
     '/api/v1/ai/listing-assistant',
     '/api/v1/cart',
@@ -58,6 +59,10 @@ test('OpenAPI 3.1 contract covers orders, checkout, catalog, governance and sell
     ['post'],
   );
   assert.deepEqual(
+    Object.keys(paths['/api/v1/admin/products/{id}/moderation-assist'] ?? {}).sort(),
+    ['post'],
+  );
+  assert.deepEqual(
     Object.keys(paths['/api/v1/ai/catalog-search'] ?? {}).sort(),
     ['post'],
   );
@@ -80,6 +85,7 @@ test('OpenAPI 3.1 contract covers orders, checkout, catalog, governance and sell
     'Cart',
     'CatalogSearchMeta',
     'ListingAssistantDraft',
+    'ModerationAssistResult',
     'CategoryPublic',
     'CheckoutSession',
     'Order',

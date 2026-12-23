@@ -489,7 +489,12 @@ test('admin routes deny sellers and validate requests before calling the service
     }
     next();
   };
-  app.use('/api/v1/admin/products', testPrincipal, verifyAdmin, createAdminProductsRouter(() => service));
+  let assistCalls = 0;
+  app.use('/api/v1/admin/products', testPrincipal, verifyAdmin, createAdminProductsRouter(() => service, async () => {
+    assistCalls += 1;
+    return { riskLevel: 'low', detectedIssues: [], policyConcerns: [], missingOrInconsistentInformation: [], suggestedAction: 'approve', suggestionExplanation: 'No material listing issue was identified.' };
+  }));
+  app.use('/api/v1/disabled-products', createAdminProductsRouter(() => service));
   app.use(notFoundHandler);
   app.use(errorHandler);
 
@@ -512,8 +517,21 @@ test('admin routes deny sellers and validate requests before calling the service
       body: JSON.stringify({ action: 'approve' }),
     });
     assert.equal(sellerDecisionResponse.status, 403);
+    const sellerAssistResponse = await fetch(`${baseUrl}/${productAId.toHexString()}/moderation-assist`, {
+      method: 'POST', headers: { 'X-Test-Role': 'seller' },
+    });
+    assert.equal(sellerAssistResponse.status, 403);
+    const adminAssistResponse = await fetch(`${baseUrl}/${productAId.toHexString()}/moderation-assist`, {
+      method: 'POST', headers: { 'X-Test-Role': 'admin' },
+    });
+    assert.equal(adminAssistResponse.status, 200);
+    assert.equal(assistCalls, 1);
+    const disabledAssistResponse = await fetch(`http://127.0.0.1:${address.port}/api/v1/disabled-products/${productAId.toHexString()}/moderation-assist`, { method: 'POST' });
+    assert.equal(disabledAssistResponse.status, 404);
     const anonymousResponse = await fetch(baseUrl);
     assert.equal(anonymousResponse.status, 401);
+    const anonymousAssistResponse = await fetch(`${baseUrl}/${productAId.toHexString()}/moderation-assist`, { method: 'POST' });
+    assert.equal(anonymousAssistResponse.status, 401);
     const invalidReason = await fetch(`${baseUrl}/${productAId.toHexString()}/moderation`, {
       method: 'POST',
       headers: { 'X-Test-Role': 'admin', 'Content-Type': 'application/json' },

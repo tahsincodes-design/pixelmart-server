@@ -11,6 +11,7 @@ import {
   catalogSearchBodySchema,
   listingAssistantBodySchema,
   listingAssistantOutputSchema,
+  moderationAssistOutputSchema,
 } from './modules/ai/ai.validator.js';
 import {
   adminProductIdParamsSchema,
@@ -791,6 +792,25 @@ export function buildOpenApiDocument(): JsonObject {
           },
         },
       },
+      '/api/v1/admin/products/{id}/moderation-assist': {
+        post: {
+          operationId: 'analyzeAdminProductModeration',
+          tags: ['Admin Products'],
+          summary: 'Get advisory AI listing review',
+          description: 'Returns a read-only, advisory assessment of listing metadata. Requires the feature flag and an unblocked Admin. It never changes product or moderation state; the administrator must use the existing moderation endpoint to make a decision.',
+          ...securityMetadata([{ bearerAuth: [] }]),
+          parameters: parametersFromObjectSchema(adminProductIdParamsSchema, 'path'),
+          responses: {
+            '200': response('Advisory listing review.', singleEnvelope('ModerationAssistResult')),
+            '400': errorResponse('Invalid product id.'),
+            '401': errorResponse('Authentication required.'),
+            '403': errorResponse('Admin role required or account blocked.'),
+            '404': errorResponse('Product not found or feature unavailable.'),
+            '429': errorResponse('AI request or usage limit exceeded.'),
+            '503': errorResponse('AI provider unavailable.'),
+          },
+        },
+      },
       '/api/v1/admin/categories': {
         get: {
           operationId: 'listAdminCategories',
@@ -884,6 +904,7 @@ export function buildOpenApiDocument(): JsonObject {
         AdminProduct: jsonSchema(adminProductSchema, 'output'),
         CatalogSearchMeta: jsonSchema(catalogSearchMetaSchema, 'output'),
         ListingAssistantDraft: jsonSchema(listingAssistantOutputSchema, 'output'),
+        ModerationAssistResult: jsonSchema(moderationAssistOutputSchema, 'output'),
         PaginationMeta: jsonSchema(paginationMetaSchema, 'output'),
         ErrorEnvelope: jsonSchema(errorEnvelopeSchema, 'output'),
       },

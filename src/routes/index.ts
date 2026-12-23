@@ -20,6 +20,9 @@ import { createDownloadsRouter } from '../modules/downloads/downloads.routes.js'
 import { createAiPublicRouter } from '../modules/ai/ai.routes.js';
 import { createCatalogSearchService } from '../modules/ai/capabilities/catalog-search.service.js';
 import { createAiProvider, type AiProvider } from '../modules/ai/provider.js';
+import { createModerationAssistService } from '../modules/ai/capabilities/moderation-assist.service.js';
+import { isAiModerationAssistEnabled, featureFlags } from '../config/features.js';
+import { aiRateLimit } from '../modules/ai/ai-rate-limit.middleware.js';
 import { createAdminProductsRouter } from '../modules/admin-products/admin-products.routes.js';
 import { createAdminProductsService } from '../modules/admin-products/admin-products.service.js';
 import { createSellerProductsRouter } from '../modules/seller-products/seller-products.routes.js';
@@ -110,7 +113,13 @@ export function createApiV1Router(dependencies: ApiV1RouterDependencies = {}): R
     '/admin/products',
     verifyToken(),
     verifyAdmin,
-    createAdminProductsRouter(getAdminProductsService),
+    createAdminProductsRouter(
+      getAdminProductsService,
+      isAiModerationAssistEnabled(featureFlags)
+        ? (principal, productId) => createModerationAssistService(resolveDatabase(), getAiProvider()).analyze(principal, productId)
+        : undefined,
+      isAiModerationAssistEnabled(featureFlags) ? aiRateLimit() : undefined,
+    ),
   );
   router.use(
     '/admin/categories',
