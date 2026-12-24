@@ -528,6 +528,7 @@ export function createPaymentWebhookService(
           if (await receipts.findOne({ provider: 'stripe', eventId: verifiedEvent.id }, { session: dbSession })) return;
           const subscriptions = db.collection('seller_subscriptions');
           if (verifiedEvent.type === 'checkout.session.completed') {
+            if (object.mode !== 'subscription' || object.payment_status !== 'paid') throw unavailable('Subscription payment has not been verified as paid.');
             if (!sellerIdRaw || !ObjectId.isValid(sellerIdRaw) || !planRaw || typeof object.subscription !== 'string') throw unavailable('Subscription checkout metadata is invalid.');
             await subscriptions.updateOne({ sellerId: new ObjectId(sellerIdRaw), stripeCheckoutSessionId: object.id, status: 'pending' }, { $set: { stripeSubscriptionId: object.subscription, stripeCustomerId: object.customer ?? null, plan: planRaw, status: 'active', currentPeriodStart: eventAt, updatedAt: eventAt, lastStripeEventCreated: verifiedEvent.created } }, { session: dbSession });
           } else if (verifiedEvent.type.startsWith('checkout.session.') && typeof object.id === 'string') {

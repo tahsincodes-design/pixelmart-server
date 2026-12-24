@@ -343,6 +343,18 @@ test('checkout prices a database cart and persists pending immutable order/payme
   assert.equal(database.cleared, 0);
 });
 
+test('direct Buy Now checkout uses only its requested product and keeps the cart snapshot empty', async () => {
+  const database = makeDb({ cart: [OTHER_PRODUCT_ID], products: [publicProduct(PRODUCT_ID, 3499)] });
+  const stripe = makeStripe();
+  const service = createCheckoutService(database.db, { stripe: stripe.stripe, ...urls });
+  const result = await service.create(principal, [{ productId: PRODUCT_ID.toHexString(), quantity: 1 }], KEY, 'direct');
+  assert.equal(result.session.amountMinor, 3499);
+  assert.equal(database.orders.length, 1);
+  assert.equal(database.orders[0]?.items[0]?.productId, PRODUCT_ID.toHexString());
+  assert.deepEqual(database.orders[0]?.cartSnapshot, []);
+  assert.equal(database.cleared, 0);
+});
+
 test('an idempotent replay reuses one order and one Stripe session', async () => {
   const database = makeDb();
   const stripe = makeStripe();

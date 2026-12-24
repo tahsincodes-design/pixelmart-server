@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { objectIdSchema } from '../../shared/validation.js';
 
 export const checkoutBodySchema = z.strictObject({
+  source: z.enum(['cart', 'direct']).default('cart'),
   items: z
     .array(
       z.strictObject({

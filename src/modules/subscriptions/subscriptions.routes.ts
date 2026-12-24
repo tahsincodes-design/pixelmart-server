@@ -15,6 +15,8 @@ export function createSubscriptionsRouter(getDb: () => Db): Router {
   router.get('/me', async (req, res, next) => { try {
     setNoStore(res); const sellerId = new ObjectId(req.principal!.userId); const now = new Date(); const month = `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, '0')}`;
     const [subscription, usage] = await Promise.all([getDb().collection('seller_subscriptions').findOne({ sellerId }, { sort: { updatedAt: -1 } }), getDb().collection('seller_listing_usage').findOne({ sellerId, month })]);
+    const periodEnded = subscription?.status === 'active' && subscription.currentPeriodEnd instanceof Date && subscription.currentPeriodEnd <= now;
+    if (periodEnded) await getDb().collection('seller_subscriptions').updateOne({ _id: subscription!._id, status: 'active', currentPeriodEnd: { $lte: now } }, { $set: { status: 'expired', updatedAt: now } });
     const active = subscription?.status === 'active' && subscription.currentPeriodEnd instanceof Date && subscription.currentPeriodEnd > now;
     const plan = active ? subscription.plan as string : 'free'; const limit = plan === 'premium' ? 500 : plan === 'pro' ? 100 : 15; const used = typeof usage?.count === 'number' ? usage.count : 0;
     const billing = await getDb().collection('seller_billing').find({ sellerId }).sort({ createdAt: -1 }).limit(50).toArray();
@@ -25,6 +27,8 @@ export function createSubscriptionsRouter(getDb: () => Db): Router {
     if (config.stripePriceId === undefined) throw new AppError(503, 'PLAN_NOT_CONFIGURED', `The ${plan} Stripe Price ID is not configured.`);
     if (env.stripeSecretKey === undefined || env.stripeSuccessUrl === undefined || env.stripeCancelUrl === undefined) throw new AppError(503, 'PAYMENTS_NOT_CONFIGURED', 'Stripe Checkout is not configured.');
     const sellerId = new ObjectId(req.principal!.userId); const collection = getDb().collection('seller_subscriptions'); const now = new Date();
+    const existing = await collection.findOne({ sellerId });
+    if (existing?.status === 'pending' || (existing?.status === 'active' && existing.currentPeriodEnd instanceof Date && existing.currentPeriodEnd > now)) throw new AppError(409, 'SUBSCRIPTION_EXISTS', 'An active or pending subscription already exists.');
     try {
       await collection.updateOne({ sellerId, status: { $nin: ['active', 'pending'] } }, { $set: { sellerId, plan, status: 'pending', updatedAt: now }, $setOnInsert: { createdAt: now } }, { upsert: true });
     } catch (error) { if (typeof error === 'object' && error !== null && 'code' in error && error.code === 11000) throw new AppError(409, 'SUBSCRIPTION_EXISTS', 'An active or pending subscription already exists.'); throw error; }

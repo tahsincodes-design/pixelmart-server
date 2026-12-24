@@ -19,12 +19,13 @@ export function createCheckoutController(
   return {
     async createSession(req, res) {
       setNoStore(res);
-      const { items } = validated<CheckoutBody>(req, 'body');
+      const { items, source } = validated<CheckoutBody>(req, 'body');
       const idempotencyKey = req.get('Idempotency-Key');
       const result = await getService().create(
         requirePrincipal(req),
         items,
         idempotencyKey,
+        source,
       );
       res
         .status(result.replayed ? 200 : 201)

@@ -32,6 +32,7 @@ export interface CheckoutService {
     principal: AuthenticatedPrincipal,
     items: CheckoutRequestItem[],
     idempotencyKey?: string,
+    source?: 'cart' | 'direct',
   ): Promise<{ session: CheckoutSession; replayed: boolean }>;
 }
 
@@ -438,6 +439,7 @@ export function createCheckoutService(
     principal: AuthenticatedPrincipal,
     requestedItems: CheckoutRequestItem[],
     suppliedIdempotencyKey?: string,
+    source: 'cart' | 'direct' = 'cart',
   ): Promise<{ session: CheckoutSession; replayed: boolean }> {
     if (!ObjectId.isValid(principal.userId)) {
       throw new AppError(401, 'UNAUTHENTICATED', 'Authentication is required.');
@@ -490,40 +492,24 @@ export function createCheckoutService(
       };
     }
 
-    const cart = await findCheckoutCart(db, buyerId);
-    if (cart === null) {
-      throw new AppError(
-        409,
-        'CHECKOUT_CONFLICT',
-        'Your cart changed or contains invalid items. Refresh it and try again.',
-      );
+    const cartResult = source === 'cart' ? await findCheckoutCart(db, buyerId) : [];
+    if (source === 'cart' && cartResult === null) {
+      throw new AppError(409, 'CHECKOUT_CONFLICT', 'Your cart changed or contains invalid items. Refresh it and try again.');
     }
-    if (cart.length === 0) {
+    const cart = cartResult ?? [];
+    if (source === 'cart' && cart.length === 0) {
       throw new AppError(409, 'INVALID_STATE', 'Your cart is empty.');
     }
-    const cartById = new Map(
-      cart.map((item) => [item.productId.toHexString(), item.quantity]),
-    );
-    const requestedIds = new Set(
-      requestedItems.map((item) => item.productId.toLowerCase()),
-    );
-    if (
-      cartById.size !== requestedItems.length ||
-      [...cartById].some(
-        ([productId, quantity]) =>
-          requestedIds.has(productId) !== true ||
-          requestedItems.find((item) => item.productId.toLowerCase() === productId)
-            ?.quantity !== quantity,
-      )
-    ) {
-      throw new AppError(
-        409,
-        'CHECKOUT_CONFLICT',
-        'Your cart changed. Refresh it and try again.',
-      );
+    const productIds = source === 'cart'
+      ? cart.map((item) => item.productId)
+      : requestedItems.map((item) => new ObjectId(item.productId));
+    if (source === 'cart') {
+      const cartById = new Map(cart.map((item) => [item.productId.toHexString(), item.quantity]));
+      const requestedIds = new Set(requestedItems.map((item) => item.productId.toLowerCase()));
+      if (cartById.size !== requestedItems.length || [...cartById].some(([productId, quantity]) => requestedIds.has(productId) !== true || requestedItems.find((item) => item.productId.toLowerCase() === productId)?.quantity !== quantity)) {
+        throw new AppError(409, 'CHECKOUT_CONFLICT', 'Your cart changed. Refresh it and try again.');
+      }
     }
-
-    const productIds = cart.map((item) => item.productId);
     const products = await findPublicProductsByIds(db, productIds);
     if (products.length !== productIds.length) {
       throw new AppError(

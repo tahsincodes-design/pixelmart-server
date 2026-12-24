@@ -1255,6 +1255,14 @@
               "schema": {
                 "type": "object",
                 "properties": {
+                  "source": {
+                    "default": "cart",
+                    "type": "string",
+                    "enum": [
+                      "cart",
+                      "direct"
+                    ]
+                  },
                   "items": {
                     "minItems": 1,
                     "maxItems": 50,
