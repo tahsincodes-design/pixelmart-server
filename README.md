@@ -84,10 +84,13 @@ the repository. Production configuration validation rejects local filesystem
 storage, so uploaded deliverables remain in R2 across serverless invocations.
 
 Deploy from the Vercel CLI while in `pixelmart-server`, or connect the
-repository and select that root directory in the Vercel project. Vercel detects
-the Node.js function from `api/index.ts`; no separate long-running `npm start`
-process is required. Local development remains `npm run dev`, and staging
-remains `npm run dev:staging`.
+repository and select that root directory in the Vercel project. Use the
+Vercel **Other** Framework Preset with Node.js 22.x and leave the build
+configuration overrides off. Do not use the Express preset: its automatic
+server detection treats `src/app.ts` as a default-export entrypoint instead of
+using `api/index.ts`. Vercel detects the serverless function from
+`api/index.ts`; no separate long-running `npm start` process is required. Local
+development remains `npm run dev`, and staging remains `npm run dev:staging`.
 
 ## Environment
 

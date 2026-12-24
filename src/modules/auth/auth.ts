@@ -1,8 +1,9 @@
 import { APIError, createAuthMiddleware } from 'better-auth/api';
 import { betterAuth } from 'better-auth';
+import { toNodeHandler } from 'better-auth/node';
 import { mongodbAdapter } from '@better-auth/mongo-adapter';
 import type { Request, RequestHandler } from 'express';
-import { ObjectId } from 'mongodb';
+import { ObjectId, type Db, type MongoClient } from 'mongodb';
 import { jwt } from 'better-auth/plugins';
 import { env } from '../../config/env.js';
 import { getDatabase, getMongoClient } from '../../db/mongo.js';
@@ -367,14 +368,55 @@ export function createAuth(database: AuthDatabaseAdapter) {
   });
 }
 
-let authInstance: ReturnType<typeof createAuth> | undefined;
+export type AuthInstanceFactory = (
+  database: Db,
+  client: MongoClient,
+) => ReturnType<typeof createAuth>;
 
-export function getAuth(): ReturnType<typeof createAuth> {
-  if (authInstance === undefined) {
-    authInstance = createAuth(mongodbAdapter(getDatabase(), { client: getMongoClient() }));
-  }
-  return authInstance;
+export interface AuthResolverDependencies {
+  getDatabase: () => Db;
+  getMongoClient: () => MongoClient;
+  createAuthInstance?: AuthInstanceFactory;
 }
+
+/**
+ * Lazily binds Better Auth to the active MongoDB connection. The instance is
+ * only created after the database is initialized, and is rebuilt whenever the
+ * underlying connection is replaced (for example after a reconnect).
+ */
+export function createAuthResolver(dependencies: AuthResolverDependencies) {
+  const createAuthInstance: AuthInstanceFactory =
+    dependencies.createAuthInstance ??
+    ((database, client) => createAuth(mongodbAdapter(database, { client })));
+  let authInstance: ReturnType<typeof createAuth> | undefined;
+  let authDatabase: Db | undefined;
+  let authNodeHandler: ReturnType<typeof toNodeHandler> | undefined;
+
+  function getAuth(): ReturnType<typeof createAuth> {
+    const currentDatabase = dependencies.getDatabase();
+    if (authInstance === undefined || authDatabase !== currentDatabase) {
+      authInstance = createAuthInstance(currentDatabase, dependencies.getMongoClient());
+      authDatabase = currentDatabase;
+      authNodeHandler = undefined;
+    }
+    return authInstance;
+  }
+
+  function getAuthNodeHandler(): ReturnType<typeof toNodeHandler> {
+    const auth = getAuth();
+    if (authNodeHandler === undefined) {
+      authNodeHandler = toNodeHandler(auth);
+    }
+    return authNodeHandler;
+  }
+
+  return { getAuth, getAuthNodeHandler };
+}
+
+const defaultAuthResolver = createAuthResolver({ getDatabase, getMongoClient });
+
+export const getAuth = defaultAuthResolver.getAuth;
+export const getAuthNodeHandler = defaultAuthResolver.getAuthNodeHandler;
 
 export const authNoStore: RequestHandler = (_req, res, next) => {
   res.setHeader('Cache-Control', 'no-store');

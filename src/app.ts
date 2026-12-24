@@ -1,7 +1,12 @@
 /// <reference path="./types/express.d.ts" />
 
-import { toNodeHandler } from 'better-auth/node';
-import express, { type Express } from 'express';
+import express, {
+  type Express,
+  type NextFunction,
+  type Request,
+  type RequestHandler,
+  type Response,
+} from 'express';
 import helmet from 'helmet';
 import { env } from './config/env.js';
 import { authBodySizeGuard } from './middleware/auth-body-size.js';
@@ -14,13 +19,32 @@ import {
   authNoStore,
   authPathGuard,
   authTokenGuard,
-  getAuth,
+  getAuthNodeHandler,
 } from './modules/auth/auth.js';
 import {
   healthzRouter,
   readinessRouter,
 } from './modules/health/health.routes.js';
 import { apiV1Router } from './routes/index.js';
+
+/**
+ * Defers Better Auth construction until a request arrives. The database
+ * connection is guaranteed by the startup/handler path before this middleware
+ * runs, so createApp() itself never depends on MongoDB being connected.
+ */
+const betterAuthNodeHandler: RequestHandler = (req, res, next) => {
+  try {
+    const handler = getAuthNodeHandler();
+    const invoke: (
+      request: Request,
+      response: Response,
+      next: NextFunction,
+    ) => Promise<void> = handler;
+    void invoke(req, res, next).catch(next);
+  } catch (error) {
+    next(error);
+  }
+};
 
 /** Express app assembly. Middleware order follows docs/architecture.md §6.2. */
 export function createApp(): Express {
@@ -47,7 +71,7 @@ export function createApp(): Express {
     authPathGuard,
     authBodySizeGuard,
     authTokenGuard,
-    toNodeHandler(getAuth()),
+    betterAuthNodeHandler,
   );
 
   // Stripe authenticates this endpoint with its signature over the raw body.
