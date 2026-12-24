@@ -1,3 +1,5 @@
+/// <reference path="./types/express.d.ts" />
+
 import { toNodeHandler } from 'better-auth/node';
 import express, { type Express } from 'express';
 import helmet from 'helmet';
