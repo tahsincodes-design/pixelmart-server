@@ -8,6 +8,7 @@ import { LISTING_ASSISTANT_SYSTEM_PROMPT } from '../ai.prompts.js';
 import { parseAiJsonOutput } from '../ai.validation.js';
 import { listingAssistantOutputSchema, type ListingAssistantBody, type ListingAssistantOutput } from '../ai.validator.js';
 import type { AiProvider } from '../provider.js';
+import { listingAssistantMultiplierForPlan } from '../../subscriptions/plans.js';
 
 export function createListingAssistantService(db: Db, provider: AiProvider | null, dailyCap = env.aiDailyCapListingAssistant) {
   return {
@@ -16,7 +17,7 @@ export function createListingAssistantService(db: Db, provider: AiProvider | nul
       const principalId = input.subjectKey.startsWith('user:') ? input.subjectKey.slice(5) : '';
       const sellerId = /^[0-9a-f]{24}$/i.test(principalId) ? new ObjectId(principalId) : null;
       const subscription = sellerId === null ? null : await db.collection('seller_subscriptions').findOne({ sellerId, status: 'active', currentPeriodEnd: { $gt: new Date() } });
-      const planMultiplier = subscription?.plan === 'premium' ? 4 : subscription?.plan === 'pro' ? 2 : 1;
+      const planMultiplier = listingAssistantMultiplierForPlan(subscription?.plan);
       const entitlementCap = dailyCap * planMultiplier;
       const usage = await incrementAiUsage(db, { subjectKey: input.subjectKey, capability: 'listing_assistant' });
       if (isAiDailyCapExceeded(usage, entitlementCap)) throw new AiUnavailableError('rate_limited');

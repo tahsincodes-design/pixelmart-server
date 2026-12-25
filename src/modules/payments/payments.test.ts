@@ -463,12 +463,43 @@ test('signed subscription Checkout and lifecycle webhooks update seller status i
       throw new Error(`Unexpected subscription webhook collection: ${name}`);
     },
   } as unknown as Db;
-  const handler = service(db);
-  const checkout = signedEvent(makeEvent('checkout.session.completed', { mode: 'subscription', subscription: 'sub_test_pixelmart', customer: 'cus_test_pixelmart', metadata: { kind: 'seller_subscription', sellerId: SELLER_ID.toHexString(), plan: 'pro' } }));
+  const subscriptionStripe = {
+    webhooks: stripe.webhooks,
+    subscriptions: {
+      retrieve: async (id: string) => ({
+        id,
+        object: 'subscription',
+        status: 'active',
+        customer: 'cus_test_pixelmart',
+        cancel_at_period_end: false,
+        metadata: {
+          kind: 'seller_subscription',
+          sellerId: SELLER_ID.toHexString(),
+          plan: 'pro',
+        },
+        items: {
+          data: [
+            {
+              current_period_start: 1_798_000_000,
+              current_period_end: 1_800_000_000,
+            },
+          ],
+        },
+      }),
+    },
+  } as unknown as Stripe;
+  const handler = createPaymentWebhookService(db, {
+    stripe: subscriptionStripe,
+    webhookSecret: SECRET,
+    now: () => new Date(PROCESSED_AT),
+  });
+  const checkout = signedEvent(makeEvent('checkout.session.completed', { mode: 'subscription', client_reference_id: SELLER_ID.toHexString(), subscription: 'sub_test_pixelmart', customer: 'cus_test_pixelmart', metadata: { kind: 'seller_subscription', sellerId: SELLER_ID.toHexString(), plan: 'pro' } }));
   await handler.process(checkout.raw, checkout.signature);
   await handler.process(checkout.raw, checkout.signature);
   assert.equal(receipts.length, 1);
   assert.equal(sellerSubscription.status, 'active');
+  assert.equal((sellerSubscription.currentPeriodEnd as Date).getTime(), 1_800_000_000_000);
+  assert.equal(sellerSubscription.stripeCheckoutSessionId, 'cs_test_pixelmart_session');
   const lifecycle = signedEvent(makeEvent('customer.subscription.updated', { object: 'subscription', id: 'sub_test_pixelmart', customer: 'cus_test_pixelmart', status: 'active', cancel_at_period_end: true, current_period_start: 1_798_000_000, current_period_end: 1_800_000_000, metadata: { sellerId: SELLER_ID.toHexString(), plan: 'pro' } }, 'evt_test_pixelmart_subscription_update'));
   await handler.process(lifecycle.raw, lifecycle.signature);
   assert.equal(sellerSubscription.cancelAtPeriodEnd, true);

@@ -51,6 +51,7 @@ test('OpenAPI 3.1 contract covers orders, checkout, catalog, governance and sell
     '/api/v1/seller/products/{id}/unpublish',
     '/api/v1/seller/subscription/cancel',
     '/api/v1/seller/subscription/checkout',
+    '/api/v1/seller/subscription/confirm',
     '/api/v1/seller/subscription/me',
   ]);
   assert.deepEqual(Object.keys(paths['/api/v1/admin/categories'] ?? {}).sort(), [

@@ -456,6 +456,76 @@
         }
       }
     },
+    "/api/v1/seller/subscription/confirm": {
+      "post": {
+        "operationId": "confirmSellerSubscription",
+        "tags": [
+          "Seller Subscriptions"
+        ],
+        "summary": "Verify a returned Stripe checkout session and activate the seller plan",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "sessionId": {
+                    "type": "string",
+                    "pattern": "^cs_[A-Za-z0-9_]+$"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Seller subscription overview.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/SellerSubscription"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Checkout session does not match the pending subscription.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Stripe verification is temporarily unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/categories": {
       "get": {
         "operationId": "listPublicCategories",

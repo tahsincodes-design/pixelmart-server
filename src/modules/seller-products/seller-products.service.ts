@@ -10,6 +10,7 @@ import {
 import { AppError } from '../../shared/errors.js';
 import { buildPaginationMeta, type PaginatedResult } from '../../shared/http.js';
 import type { AuthenticatedPrincipal } from '../auth/middleware.js';
+import { listingLimitForPlan } from '../subscriptions/plans.js';
 import { toSellerProduct, type SellerProduct } from './seller-products.dto.js';
 import {
   findActiveCategory,
@@ -224,7 +225,7 @@ export function createSellerProductsService(
       const month = new Date();
       const monthKey = `${month.getUTCFullYear()}-${String(month.getUTCMonth() + 1).padStart(2, '0')}`;
       const subscription = await db.collection('seller_subscriptions').findOne({ sellerId, status: 'active', currentPeriodEnd: { $gt: month } });
-      const listingLimit = subscription?.plan === 'premium' ? 500 : subscription?.plan === 'pro' ? 100 : 15;
+      const listingLimit = listingLimitForPlan(subscription?.plan);
       const usage = db.collection<{ sellerId: ObjectId; month: string; count: number }>('seller_listing_usage');
       let reserved;
       try {

@@ -12,6 +12,7 @@ import type {
   StoredOrder,
   StoredPayment,
 } from '../checkout/checkout.repository.js';
+import { applySellerSubscriptionEvent } from '../subscriptions/subscriptions.webhook.js';
 
 const eventTypes = [
   'checkout.session.completed',
@@ -51,7 +52,11 @@ type SupportedEventType = (typeof eventTypes)[number];
 export type TerminalPaymentStatus = 'paid' | 'failed' | 'expired';
 type ReceiptOutcome =
   | 'fulfilled'
+  | 'activated'
+  | 'updated'
+  | 'pending'
   | 'failed'
+  | 'cancelled'
   | 'expired'
   | 'awaiting_async_payment'
   | 'ignored';
@@ -99,7 +104,8 @@ export class PaymentStateChangedError extends Error {
 }
 
 interface PaymentWebhookDependencies {
-  stripe?: Pick<Stripe, 'webhooks'>;
+  stripe?: Pick<Stripe, 'webhooks'> &
+    Partial<Pick<Stripe, 'subscriptions'>>;
   webhookSecret?: string;
   now?: () => Date;
 }
@@ -514,49 +520,68 @@ export function createPaymentWebhookService(
 
     // Recurring seller subscriptions use the same signed webhook endpoint and
     // receipt collection as one-time checkout, with their own guarded records.
-    if (verifiedEvent.type.startsWith('customer.subscription.') || verifiedEvent.type.startsWith('invoice.payment_') || (verifiedEvent.type.startsWith('checkout.session.') && (verifiedEvent.data.object as { mode?: string }).mode === 'subscription')) {
-      const object = verifiedEvent.data.object as unknown as Record<string, unknown>;
-      const metadata = object.metadata as Record<string, unknown> | null | undefined;
-      const subscriptionId = typeof object.id === 'string' && object.id.startsWith('sub_') ? object.id : typeof object.subscription === 'string' ? object.subscription : null;
-      const sellerIdRaw = typeof metadata?.sellerId === 'string' ? metadata.sellerId : null;
-      const planRaw = metadata?.plan === 'pro' || metadata?.plan === 'premium' ? metadata.plan : null;
-      const eventAt = new Date(verifiedEvent.created * 1000);
+    if (
+      verifiedEvent.type.startsWith('customer.subscription.') ||
+      verifiedEvent.type.startsWith('invoice.payment_') ||
+      (verifiedEvent.type.startsWith('checkout.session.') &&
+        (verifiedEvent.data.object as { mode?: string }).mode === 'subscription')
+    ) {
+      const eventType = verifiedEvent.type as SupportedEventType;
       const dbSession = db.client.startSession();
       try {
-        await dbSession.withTransaction(async () => {
-          const receipts = db.collection('webhook_events');
-          if (await receipts.findOne({ provider: 'stripe', eventId: verifiedEvent.id }, { session: dbSession })) return;
-          const subscriptions = db.collection('seller_subscriptions');
-          if (verifiedEvent.type === 'checkout.session.completed') {
-            if (object.mode !== 'subscription' || object.payment_status !== 'paid') throw unavailable('Subscription payment has not been verified as paid.');
-            if (!sellerIdRaw || !ObjectId.isValid(sellerIdRaw) || !planRaw || typeof object.subscription !== 'string') throw unavailable('Subscription checkout metadata is invalid.');
-            await subscriptions.updateOne({ sellerId: new ObjectId(sellerIdRaw), stripeCheckoutSessionId: object.id, status: 'pending' }, { $set: { stripeSubscriptionId: object.subscription, stripeCustomerId: object.customer ?? null, plan: planRaw, status: 'active', currentPeriodStart: eventAt, updatedAt: eventAt, lastStripeEventCreated: verifiedEvent.created } }, { session: dbSession });
-          } else if (verifiedEvent.type.startsWith('checkout.session.') && typeof object.id === 'string') {
-            const current = await subscriptions.findOne({ stripeCheckoutSessionId: object.id }, { session: dbSession });
-            if (current !== null && (!Number.isInteger(current.lastStripeEventCreated) || Number(current.lastStripeEventCreated) <= verifiedEvent.created)) {
-              const status = verifiedEvent.type === 'checkout.session.expired' ? 'expired' : verifiedEvent.type === 'checkout.session.async_payment_failed' ? 'failed' : 'active';
-              await subscriptions.updateOne({ _id: current._id }, { $set: { status, updatedAt: eventAt, lastStripeEventCreated: verifiedEvent.created, ...(typeof object.subscription === 'string' ? { stripeSubscriptionId: object.subscription } : {}) } }, { session: dbSession });
-            }
-          } else if (verifiedEvent.type.startsWith('customer.subscription.') && subscriptionId) {
-            const status = object.status === 'active' ? 'active' : object.status === 'canceled' ? 'cancelled' : object.status === 'incomplete_expired' ? 'expired' : object.status === 'past_due' || object.status === 'unpaid' ? 'failed' : 'pending';
-            const current = await subscriptions.findOne({ stripeSubscriptionId: subscriptionId }, { session: dbSession }) ?? (sellerIdRaw !== null && ObjectId.isValid(sellerIdRaw) ? await subscriptions.findOne({ sellerId: new ObjectId(sellerIdRaw) }, { session: dbSession }) : null);
-            const update: Record<string, unknown> = { status, updatedAt: eventAt, lastStripeEventCreated: verifiedEvent.created, cancelAtPeriodEnd: object.cancel_at_period_end === true };
-            update.stripeSubscriptionId = subscriptionId;
-            if (typeof object.customer === 'string') update.stripeCustomerId = object.customer;
-            if (planRaw !== null) update.plan = planRaw;
-            if (typeof object.current_period_start === 'number') update.currentPeriodStart = new Date(object.current_period_start * 1000);
-            if (typeof object.current_period_end === 'number') update.currentPeriodEnd = new Date(object.current_period_end * 1000);
-            if (current !== null && (!Number.isInteger(current.lastStripeEventCreated) || Number(current.lastStripeEventCreated) <= verifiedEvent.created)) await subscriptions.updateOne({ _id: current._id }, { $set: update }, { session: dbSession });
-          } else if (verifiedEvent.type.startsWith('invoice.payment_') && subscriptionId) {
-            const subscription = await subscriptions.findOne({ stripeSubscriptionId: subscriptionId }, { session: dbSession });
-            if (subscription !== null && (!Number.isInteger(subscription.lastStripeEventCreated) || Number(subscription.lastStripeEventCreated) <= verifiedEvent.created)) {
-              await subscriptions.updateOne({ _id: subscription._id }, { $set: { status: verifiedEvent.type === 'invoice.payment_succeeded' ? 'active' : 'failed', updatedAt: eventAt, lastStripeEventCreated: verifiedEvent.created } }, { session: dbSession });
-              if (typeof object.id === 'string') await db.collection('seller_billing').updateOne({ stripeInvoiceId: object.id }, { $set: { sellerId: subscription.sellerId, amountPaid: verifiedEvent.type === 'invoice.payment_succeeded' ? object.amount_paid ?? 0 : object.amount_due ?? 0, currency: object.currency ?? env.marketplaceCurrency.toLowerCase(), status: verifiedEvent.type === 'invoice.payment_succeeded' ? 'paid' : 'failed', updatedAt: eventAt }, $setOnInsert: { stripeInvoiceId: object.id, createdAt: eventAt } }, { upsert: true, session: dbSession });
-            }
-          }
-          await receipts.insertOne({ provider: 'stripe', eventId: verifiedEvent.id, type: verifiedEvent.type, outcome: 'fulfilled', processedAt: now() }, { session: dbSession });
-        }, { readConcern: { level: 'snapshot' }, writeConcern: { w: 'majority' }, readPreference: 'primary' });
-      } finally { await dbSession.endSession(); }
+        await dbSession.withTransaction(
+          async () => {
+            const receipts = db.collection<WebhookEventRecord>('webhook_events');
+            const existing = await receipts.findOne(
+              { provider: 'stripe', eventId: verifiedEvent.id },
+              { session: dbSession },
+            );
+            if (existing !== null) return;
+            const result = await applySellerSubscriptionEvent(
+              db,
+              verifiedEvent,
+              {
+                session: dbSession,
+                ...(stripe.subscriptions === undefined
+                  ? {}
+                  : { stripe: { subscriptions: stripe.subscriptions } }),
+                now,
+              },
+            );
+            await receipts.insertOne(
+              {
+                provider: 'stripe',
+                eventId: verifiedEvent.id,
+                type: eventType,
+                outcome: result.outcome as ReceiptOutcome,
+                processedAt: now(),
+                ...(result.reasonCode === undefined
+                  ? {}
+                  : { reasonCode: result.reasonCode }),
+              },
+              { session: dbSession },
+            );
+          },
+          {
+            readConcern: { level: 'snapshot' },
+            writeConcern: { w: 'majority' },
+            readPreference: 'primary',
+          },
+        );
+      } catch (error) {
+        if (isDuplicateEventIdError(error)) return { received: true };
+        logWebhook(
+          'error',
+          'Stripe subscription webhook processing failed; Stripe may retry the event.',
+          requestId,
+          verifiedEvent.id,
+          verifiedEvent.type,
+        );
+        if (error instanceof AppError) throw error;
+        throw unavailable();
+      } finally {
+        await dbSession.endSession();
+      }
       return { received: true };
     }
 
